@@ -80,6 +80,8 @@ install_icon_theme() {
         rsync -a "$REPO_DIR/icons/$theme/" "$target/"
         log "installed $target"
     done
+    gsettings set org.gnome.desktop.interface icon-theme pixelitos-dark
+    log "set gsettings icon-theme"
 }
 
 install_cursor_theme() {
