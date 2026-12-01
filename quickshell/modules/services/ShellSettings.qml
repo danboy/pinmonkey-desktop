@@ -18,6 +18,7 @@ Singleton {
     property int idleLockMinutes: 10
     property bool notificationsDndEnabled: false
     property bool stayAwakeEnabled: false
+    property bool use24HourClock: false
 
     // One widget type per column slot, 3 slots per row. Adjacent slots in a row sharing the
     // same type are rendered as a single spanning cell (see LockGrid.qml) - that's the only
@@ -100,6 +101,7 @@ Singleton {
             idleLockMinutes: root.idleLockMinutes,
             notificationsDndEnabled: root.notificationsDndEnabled,
             stayAwakeEnabled: root.stayAwakeEnabled,
+            use24HourClock: root.use24HourClock,
             lockGridRows: root.lockGridRows,
             desktopWidgets: root.desktopWidgets,
             notepadNotes: root.notepadNotes
@@ -110,6 +112,7 @@ Singleton {
     onIdleLockMinutesChanged: root.save()
     onNotificationsDndEnabledChanged: root.save()
     onStayAwakeEnabledChanged: root.save()
+    onUse24HourClockChanged: root.save()
     onLockGridRowsChanged: root.save()
     onDesktopWidgetsChanged: root.save()
     onNotepadNotesChanged: root.save()
@@ -131,6 +134,8 @@ Singleton {
                     root.notificationsDndEnabled = data.notificationsDndEnabled;
                 if (typeof data.stayAwakeEnabled === "boolean")
                     root.stayAwakeEnabled = data.stayAwakeEnabled;
+                if (typeof data.use24HourClock === "boolean")
+                    root.use24HourClock = data.use24HourClock;
                 if (Array.isArray(data.lockGridRows))
                     root.lockGridRows = data.lockGridRows;
                 if (Array.isArray(data.desktopWidgets))

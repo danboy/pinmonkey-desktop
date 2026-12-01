@@ -26,7 +26,7 @@ Rectangle {
         id: clockText
 
         anchors.centerIn: parent
-        text: Qt.formatDateTime(clock.date, "h:mm AP · ddd, MMM d")
+        text: Qt.formatDateTime(clock.date, (ShellSettings.use24HourClock ? "HH:mm" : "h:mm AP") + " · ddd, MMM d")
         font.family: Config.fontFamily
         font.bold: true
         font.pixelSize: Config.fontSizeCaption

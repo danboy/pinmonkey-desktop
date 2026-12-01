@@ -25,7 +25,10 @@ Item {
     signal captured(string path)
 
     readonly property string screenshotDir: Quickshell.env("HOME") + "/Pictures/Screenshots"
-    readonly property var targetScreen: Quickshell.screens[0]
+    // The monitor the user is actually on, not just "whichever niri enumerated first" - see
+    // ActiveOutput.qml. Using Quickshell.screens[0] here meant selection always opened on
+    // the first-enumerated monitor regardless of where the cursor/focus actually was.
+    readonly property var targetScreen: ActiveOutput.screen
 
     property bool hasFrame: false
     property bool dragging: false

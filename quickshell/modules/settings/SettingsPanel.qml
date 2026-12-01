@@ -32,6 +32,10 @@ Item {
             label: "Display"
         },
         {
+            id: "datetime",
+            label: "Date & Time"
+        },
+        {
             id: "input",
             label: "Keyboard & Mouse"
         },
@@ -237,6 +241,11 @@ Item {
                             DisplaySettings {
                                 anchors.fill: parent
                                 visible: SettingsState.tab === "display"
+                            }
+
+                            DateTimeSettings {
+                                anchors.fill: parent
+                                visible: SettingsState.tab === "datetime"
                             }
 
                             InputSettings {

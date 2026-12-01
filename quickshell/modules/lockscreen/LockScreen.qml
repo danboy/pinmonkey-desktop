@@ -141,7 +141,7 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: Qt.formatDateTime(clock.date, "h:mm")
+                        text: Qt.formatDateTime(clock.date, ShellSettings.use24HourClock ? "HH:mm" : "h:mm AP")
                         font.family: Config.fontFamily
                         font.bold: true
                         font.pixelSize: Config.lockClockFontSize

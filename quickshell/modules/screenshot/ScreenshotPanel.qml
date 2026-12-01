@@ -35,7 +35,7 @@ Item {
         target: "screenshot"
 
         function show(): void {
-            ScreenshotState.open = true;
+            root.requestPanel();
         }
 
         function hide(): void {
@@ -167,36 +167,67 @@ Item {
     }
 
     property bool selectionActive: false
-    property bool reopenSelectionPending: false
 
-    // Signaled from the panel's and the selection overlay's own WlrLayershell
-    // Component.onDestruction, once their Loader has actually torn the surface down - Loader
-    // destruction is deferred/async (not bound by any fixed delay), so waiting for this
-    // instead of guessing a timeout avoids a window where an old layer-shell surface and a
-    // newly (re)mapped one briefly coexist. That overlap has been observed to crash
-    // quickshell outright (confirmed via its own crash reports: SIGSEGV inside Wayland
-    // dispatch), both panel-then-selection and selection-reopened-quickly.
+    // Track the Wayland surfaces' *actual* lifecycle, not just our intent to show them.
+    // ScreenshotState.open/selectionActive flip the instant something asks to close (e.g.
+    // Escape), but the underlying WlrLayershell is destroyed asynchronously by its Loader -
+    // there's a real gap where the old surface is still alive after the intent flag already
+    // reads false. Gating reopen on the intent flags (the previous approach) missed exactly
+    // that gap: close-then-immediately-reopen (Escape then re-trigger, or confirm() then
+    // re-trigger) skipped the wait entirely and could map a new layer-shell surface while the
+    // old one was still mid-destroy. That overlap has been observed to crash quickshell
+    // outright (confirmed via its own crash reports: SIGSEGV inside Wayland dispatch). These
+    // *SurfaceAlive flags only go false once Component.onDestruction actually fires, so they
+    // cover that gap regardless of which direction (open->close or close->reopen) raced it.
+    property bool panelSurfaceAlive: false
+    property bool selectionSurfaceAlive: false
+    property string pendingReopen: "" // "", "panel", "selection"
+
     signal panelSurfaceDestroyed()
     signal selectionSurfaceDestroyed()
 
-    onPanelSurfaceDestroyed: root.maybeReopenSelection()
-    onSelectionSurfaceDestroyed: root.maybeReopenSelection()
+    onPanelSurfaceDestroyed: {
+        root.panelSurfaceAlive = false;
+        root.maybeReopenPending();
+    }
+    onSelectionSurfaceDestroyed: {
+        root.selectionSurfaceAlive = false;
+        root.maybeReopenPending();
+    }
 
-    function maybeReopenSelection() {
-        if (root.reopenSelectionPending) {
-            root.reopenSelectionPending = false;
+    function maybeReopenPending() {
+        if (root.panelSurfaceAlive || root.selectionSurfaceAlive)
+            return;
+        const pending = root.pendingReopen;
+        root.pendingReopen = "";
+        if (pending === "selection")
             selectionOpenTimer.restart();
+        else if (pending === "panel")
+            root.openPanelNow();
+    }
+
+    function openPanelNow() {
+        ScreenshotState.open = true;
+        root.panelSurfaceAlive = true;
+    }
+
+    // Opens the config panel (screenshot/recording picker). If any previous overlay surface
+    // (panel or selection) is still alive, queue it and wait for the real destroy signal -
+    // see the *SurfaceAlive comment above for why that can't just check the intent flags.
+    function requestPanel() {
+        if (root.panelSurfaceAlive || root.selectionSurfaceAlive) {
+            root.pendingReopen = "panel";
+            root.close();
+        } else {
+            root.openPanelNow();
         }
     }
 
     // Our own selection UI (SelectionCapture.qml), not niri's native one - see that file for
-    // why. If the config panel or a previous selection overlay is still mapped, wait for its
-    // surface to actually be destroyed (see the signals above) before mapping a new one. Same
-    // unmap-delay dance as captureNiri after that: give the compositor a moment to actually
-    // repaint without it before the capture happens.
+    // why. Same queue-and-wait as requestPanel above.
     function startSelection() {
-        if (ScreenshotState.open || root.selectionActive) {
-            root.reopenSelectionPending = true;
+        if (root.panelSurfaceAlive || root.selectionSurfaceAlive) {
+            root.pendingReopen = "selection";
             root.close();
         } else {
             selectionOpenTimer.restart();
@@ -208,7 +239,10 @@ Item {
 
         interval: 120
         repeat: false
-        onTriggered: root.selectionActive = true
+        onTriggered: {
+            root.selectionActive = true;
+            root.selectionSurfaceAlive = true;
+        }
     }
 
     function takeScreenshot(action) {
@@ -261,10 +295,16 @@ Item {
     // destroyed on close rather than left mapped-but-hidden - see Launcher.qml for the same
     // reasoning.
     Loader {
-        active: ScreenshotState.open
+        // ActiveOutput.screen can be briefly null around a monitor hotplug/output
+        // reconfiguration - mapping a layer-shell surface with no screen at all is another
+        // way to crash quickshell, so hold off until it resolves.
+        active: ScreenshotState.open && ActiveOutput.screen !== null
 
         sourceComponent: WlrLayershell {
-            screen: Quickshell.screens[0]
+            // The active monitor, not just "whichever niri enumerated first" - see
+            // ActiveOutput.qml. Quickshell.screens[0] pinned this panel to the first
+            // monitor regardless of which one the user was actually on.
+            screen: ActiveOutput.screen
             layer: WlrLayer.Overlay
             namespace: "screenshot"
             color: "transparent"
@@ -581,10 +621,11 @@ Item {
     // GNOME-style shutter flash on capture. Click-through (empty mask) since it's purely
     // visual and must not eat input on the screen it briefly covers.
     Loader {
-        active: root.flashActive
+        active: root.flashActive && ActiveOutput.screen !== null
 
         sourceComponent: WlrLayershell {
-            screen: Quickshell.screens[0]
+            // Flash on the monitor being captured, not always the first-enumerated one.
+            screen: ActiveOutput.screen
             layer: WlrLayer.Overlay
             namespace: "screenshot-flash"
             color: "transparent"
@@ -614,7 +655,7 @@ Item {
     }
 
     Loader {
-        active: root.selectionActive
+        active: root.selectionActive && ActiveOutput.screen !== null
 
         sourceComponent: SelectionCapture {
             onClosed: root.selectionActive = false

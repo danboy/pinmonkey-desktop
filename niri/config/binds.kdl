@@ -92,7 +92,6 @@ binds {
     Ctrl+Down  { focus-window-down; }
     Ctrl+Up    { focus-window-up; }
     Ctrl+Right { focus-column-right; }
-    Ctrl+H     { focus-column-left; }
     Ctrl+J     { focus-window-down; }
     Ctrl+K     { focus-window-up; }
     Ctrl+L     { focus-column-right; }
