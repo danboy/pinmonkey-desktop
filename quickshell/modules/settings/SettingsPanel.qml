@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -128,8 +129,8 @@ Item {
                     id: card
 
                     anchors.centerIn: parent
-                    width: Config.settingsWidth
-                    height: Config.settingsHeight
+                    width: Math.min(Config.settingsWidth, parent.width - Config.spacingLarge * 2)
+                    height: Math.min(Config.settingsHeight, parent.height - Config.spacingLarge * 2)
                     radius: Config.radiusLarge
                     color: Qt.rgba(Config.colSurface.r, Config.colSurface.g, Config.colSurface.b, Config.surfaceOpacity)
                     border.width: Config.borderWidth
@@ -238,9 +239,26 @@ Item {
                                 visible: SettingsState.tab === "notifications"
                             }
 
-                            DisplaySettings {
+                            // Taller than the card, so it scrolls - otherwise the orientation row
+                            // (last) spills past the card's bottom edge and, at high scales, off-screen.
+                            Flickable {
+                                id: displayFlick
+
                                 anchors.fill: parent
                                 visible: SettingsState.tab === "display"
+                                clip: true
+                                contentWidth: width
+                                contentHeight: displaySettings.height
+                                boundsBehavior: Flickable.StopAtBounds
+
+                                ScrollIndicator.vertical: ScrollIndicator {}
+
+                                DisplaySettings {
+                                    id: displaySettings
+
+                                    width: displayFlick.width
+                                    height: Math.max(implicitHeight, displayFlick.height)
+                                }
                             }
 
                             DateTimeSettings {

@@ -9,7 +9,8 @@ import qs.modules.components
 // GNOME/macOS-style display settings: a scaled-down drag-to-arrange diagram of the
 // outputs, plus resolution/scale/orientation/VRR controls for whichever one is selected.
 // Backed by `niri msg output ...` - niri's own documented *temporary* output config, which
-// resets if the output configuration in config.kdl later changes. `niri msg --json outputs`
+// resets if the output configuration in config.kdl later changes (orientation alone is
+// remembered across sessions, by OutputMemory.qml). `niri msg --json outputs`
 // is the only source for available modes/logical position/scale - Quickshell.screens
 // doesn't expose any of that.
 ColumnLayout {
@@ -124,6 +125,8 @@ ColumnLayout {
 
                 MouseArea {
                     anchors.fill: parent
+                    // The settings panel scrolls this page; don't let it steal the drag.
+                    preventStealing: true
                     cursorShape: Qt.SizeAllCursor
 
                     onPressed: mouse => {

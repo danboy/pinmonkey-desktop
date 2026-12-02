@@ -26,8 +26,8 @@ require_pacman() {
 
 install_packages() {
     log "installing system packages"
-    sudo pacman -S --needed --noconfirm \
-        niri quickshell qt5ct qt6ct qt6-wayland polkit \
+    sudo pacman -Syu --needed --noconfirm \
+        niri quickshell qt5ct qt6ct qt6-wayland polkit breeze-icons \
         brightnessctl playerctl networkmanager bluez upower \
         pipewire pipewire-pulse wireplumber wf-recorder libnotify
     log "note: GDM is only required for the power menu's \"Switch user\" action (not installed by this script)"
@@ -76,8 +76,9 @@ install_icon_theme() {
     mkdir -p "$HOME/.local/share/icons"
     for theme in pixelitos-dark pixelitos-light; do
         local target="$HOME/.local/share/icons/$theme"
-        backup_if_exists "$target"
-        rsync -a "$REPO_DIR/icons/$theme/" "$target/"
+        # No backup: the repo is the source of truth, and a backed-up copy
+        # keeps its index.theme and shows up as a duplicate theme.
+        rsync -a --delete "$REPO_DIR/icons/$theme/" "$target/"
         log "installed $target"
     done
     gsettings set org.gnome.desktop.interface icon-theme pixelitos-dark

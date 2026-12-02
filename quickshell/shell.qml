@@ -9,10 +9,14 @@ import qs.modules.notifications
 import qs.modules.osd
 import qs.modules.panel
 import qs.modules.screenshot
+import qs.modules.services
 import qs.modules.settings
 
 ShellRoot {
     id: root
+
+    OutputMemory {
+    }
 
     Panel {
     }

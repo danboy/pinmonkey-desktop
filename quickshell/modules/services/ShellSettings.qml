@@ -19,6 +19,8 @@ Singleton {
     property bool notificationsDndEnabled: false
     property bool stayAwakeEnabled: false
     property bool use24HourClock: false
+    // Last orientation per output name, in `niri msg output` spelling (see OutputMemory.qml).
+    property var outputTransforms: ({})
 
     // One widget type per column slot, 3 slots per row. Adjacent slots in a row sharing the
     // same type are rendered as a single spanning cell (see LockGrid.qml) - that's the only
@@ -102,6 +104,7 @@ Singleton {
             notificationsDndEnabled: root.notificationsDndEnabled,
             stayAwakeEnabled: root.stayAwakeEnabled,
             use24HourClock: root.use24HourClock,
+            outputTransforms: root.outputTransforms,
             lockGridRows: root.lockGridRows,
             desktopWidgets: root.desktopWidgets,
             notepadNotes: root.notepadNotes
@@ -113,6 +116,7 @@ Singleton {
     onNotificationsDndEnabledChanged: root.save()
     onStayAwakeEnabledChanged: root.save()
     onUse24HourClockChanged: root.save()
+    onOutputTransformsChanged: root.save()
     onLockGridRowsChanged: root.save()
     onDesktopWidgetsChanged: root.save()
     onNotepadNotesChanged: root.save()
@@ -136,6 +140,8 @@ Singleton {
                     root.stayAwakeEnabled = data.stayAwakeEnabled;
                 if (typeof data.use24HourClock === "boolean")
                     root.use24HourClock = data.use24HourClock;
+                if (data.outputTransforms && typeof data.outputTransforms === "object")
+                    root.outputTransforms = data.outputTransforms;
                 if (Array.isArray(data.lockGridRows))
                     root.lockGridRows = data.lockGridRows;
                 if (Array.isArray(data.desktopWidgets))

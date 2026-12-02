@@ -126,7 +126,7 @@ Item {
 
             property var words: []
             property int wordIndex: 0
-            readonly property string currentWord: words.length > 0 ? words[wordIndex] : ""
+            readonly property string currentWord: words[wordIndex] ?? ""
             readonly property int highlightPos: Math.floor(currentWord.replace(/[^\w]/g, "").length / 2)
 
             function textToWords(text) {

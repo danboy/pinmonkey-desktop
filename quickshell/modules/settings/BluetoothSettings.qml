@@ -12,38 +12,32 @@ ColumnLayout {
     readonly property var adapter: Bluetooth.defaultAdapter
     readonly property bool powered: adapter?.enabled ?? false
 
-    // Last-built rows array plus the key it was built from, so unrelated property churn
-    // (battery/RSSI/connected ticks on an existing device) returns the SAME array instance
-    // instead of a new one - a new instance on every poll is what made the ListView reset
+    readonly property var pairedDevices: root.adapter ? root.adapter.devices.values.filter(d => d.paired) : []
+    readonly property var otherDevices: root.adapter ? root.adapter.devices.values.filter(d => !d.paired) : []
+
+    // Identifies which rows should be listed. `rows` is only rebuilt when this string changes,
+    // so unrelated property churn (a device list notify that changes nothing visible) keeps
+    // the SAME array instance - a new instance on every poll is what made the ListView reset
     // its scroll position to the top on each update.
-    property var _rowsCache: []
-    property string _rowsKey: ""
+    readonly property string rowsKey: root.powered ? root.adapter.discovering + "|" + root.pairedDevices.map(d => d.address).join(",") + "|" + root.otherDevices.map(d => d.address).join(",") : ""
 
     // Flattened [header, device, ...] list so the whole panel scrolls as one view, grouped
     // like GNOME/macOS: paired devices first, then nearby devices still available to pair.
-    readonly property var rows: {
-        if (!root.adapter || !root.powered) {
-            root._rowsCache = [];
-            root._rowsKey = "";
-            return root._rowsCache;
-        }
+    property var rows: []
 
-        const paired = [];
-        const other = [];
-        for (const d of root.adapter.devices.values)
-            (d.paired ? paired : other).push(d);
+    onRowsKeyChanged: root.rows = root.buildRows()
 
-        const key = root.adapter.discovering + "|" + paired.map(d => d.address).join(",") + "|" + other.map(d => d.address).join(",");
-        if (key === root._rowsKey)
-            return root._rowsCache;
+    function buildRows() {
+        if (!root.powered)
+            return [];
 
         const list = [];
-        if (paired.length > 0) {
+        if (root.pairedDevices.length > 0) {
             list.push({
                 kind: "header",
                 label: "My Devices"
             });
-            for (const d of paired)
+            for (const d of root.pairedDevices)
                 list.push({
                     kind: "device",
                     device: d
@@ -54,8 +48,8 @@ ColumnLayout {
             kind: "header",
             label: root.adapter.discovering ? "Other Devices · Searching…" : "Other Devices"
         });
-        if (other.length > 0) {
-            for (const d of other)
+        if (root.otherDevices.length > 0) {
+            for (const d of root.otherDevices)
                 list.push({
                     kind: "device",
                     device: d
@@ -66,9 +60,6 @@ ColumnLayout {
                 label: root.adapter.discovering ? "Looking for devices…" : "No devices found"
             });
         }
-
-        root._rowsKey = key;
-        root._rowsCache = list;
         return list;
     }
 
