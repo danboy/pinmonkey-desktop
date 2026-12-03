@@ -141,6 +141,7 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
+                        visible: !lockGrid.editMode
                         text: Qt.formatDateTime(clock.date, ShellSettings.use24HourClock ? "HH:mm" : "h:mm AP")
                         font.family: Config.fontFamily
                         font.bold: true
@@ -150,14 +151,72 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
+                        visible: !lockGrid.editMode
                         text: Qt.formatDateTime(clock.date, "dddd, MMMM d")
                         font.family: Config.fontFamily
                         font.pixelSize: Config.lockDateFontSize
                         color: Config.colSubtext
                     }
+
+                    // Shown instead of the clock while editing the grid (see LockGrid.qml's
+                    // `editMode`) - living here instead of inside LockGrid itself means the
+                    // widget boxes can never paint over it.
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: lockGrid.editMode
+                        text: "Edit mode - drag or resize widgets, × to remove, pick below to add, right-click to exit"
+                        font.family: Config.fontFamily
+                        font.pixelSize: Config.fontSizeCaption
+                        color: Config.colSubtext
+                    }
+
+                    // Type picker for adding a widget - each pill drops a new one at (0, 0)
+                    // with a default 2x2 span, on top of whatever's already there (last in
+                    // ShellSettings.lockWidgets paints last, so it's always the one on top
+                    // and immediately draggable away).
+                    Row {
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: lockGrid.editMode
+                        spacing: Config.spacingSmall
+
+                        Repeater {
+                            model: WidgetRegistry.types
+
+                            delegate: Rectangle {
+                                id: addPill
+
+                                required property string modelData
+
+                                implicitWidth: addLabel.implicitWidth + Config.spacingMedium * 2
+                                implicitHeight: Config.pillHeight
+                                radius: Config.radiusPill
+                                color: Config.colSurfaceVariant
+                                border.width: Config.borderWidth
+                                border.color: Config.colBorder
+
+                                Text {
+                                    id: addLabel
+
+                                    anchors.centerIn: parent
+                                    text: "+ " + WidgetRegistry.label(addPill.modelData)
+                                    font.family: Config.fontFamily
+                                    font.pixelSize: Config.fontSizeCaption
+                                    color: Config.colAccent
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ShellSettings.addLockWidget(addPill.modelData)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 LockGrid {
+                    id: lockGrid
+
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                 }

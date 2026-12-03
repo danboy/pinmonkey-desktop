@@ -90,8 +90,13 @@ Singleton {
     readonly property int lockClockFontSize: 64
     readonly property int lockDateFontSize: 20
     readonly property int lockPasswordFieldWidth: 220
-    readonly property int lockGridColumns: 3
     readonly property int lockGridMargin: spacingXLarge
+    // --- Widget grid ---
+    // Shared col/row snap grid used by both the lock screen's LockGrid.qml and the
+    // desktop overlay's DesktopWidgetLayer.qml - same column/row count, different pixel
+    // area per surface.
+    readonly property int widgetGridColumns: 8
+    readonly property int widgetGridRowCount: 6
     // --- Widget styling (via WidgetLayout.qml) ---
     // Per-context padding/spacing/typography. "large" = a widget that owns a whole
     // dedicated box (desktop overlay, lock grid). "small" = a widget sitting compactly
@@ -115,9 +120,6 @@ Singleton {
             }
         })
     // --- Desktop widgets ---
-    readonly property int desktopWidgetDefaultWidth: 280
-    readonly property int desktopWidgetDefaultHeight: 200
-    readonly property int desktopWidgetMinSize: 120
     readonly property int desktopWidgetResizeHandleSize: 16
     readonly property real desktopWidgetScrimOpacity: 0.2
     readonly property int desktopWidgetDragHandleHeight: 24

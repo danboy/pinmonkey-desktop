@@ -22,35 +22,107 @@ Singleton {
     // Last orientation per output name, in `niri msg output` spelling (see OutputMemory.qml).
     property var outputTransforms: ({})
 
-    // One widget type per column slot, 3 slots per row. Adjacent slots in a row sharing the
-    // same type are rendered as a single spanning cell (see LockGrid.qml) - that's the only
-    // notion of "span" this model has, so the data stays a plain flat grid with no separate
-    // span field that could drift out of sync with the column count.
-    property var lockGridRows: [
-        ["weather", "news", "news"],
-        ["holiday", "transit", "transit"],
-        ["calendar", "calendar", "notifications"]
+    // Each lock screen widget owns an absolute cell rect on the Config.widgetGridColumns x
+    // Config.widgetGridRowCount snap grid (edited by dragging/resizing directly on the lock
+    // screen - see LockGrid.qml), rather than being slotted into fixed columns-per-row.
+    property var lockWidgets: [
+        {
+            id: "weather",
+            type: "weather",
+            col: 0,
+            row: 0,
+            colSpan: 3,
+            rowSpan: 2
+        },
+        {
+            id: "news",
+            type: "news",
+            col: 3,
+            row: 0,
+            colSpan: 5,
+            rowSpan: 2
+        },
+        {
+            id: "holiday",
+            type: "holiday",
+            col: 0,
+            row: 2,
+            colSpan: 3,
+            rowSpan: 2
+        },
+        {
+            id: "transit",
+            type: "transit",
+            col: 3,
+            row: 2,
+            colSpan: 5,
+            rowSpan: 2
+        },
+        {
+            id: "calendar",
+            type: "calendar",
+            col: 0,
+            row: 4,
+            colSpan: 5,
+            rowSpan: 2
+        },
+        {
+            id: "notifications",
+            type: "notifications",
+            col: 5,
+            row: 4,
+            colSpan: 3,
+            rowSpan: 2
+        }
     ]
 
-    // Mutators always rebuild the array (rather than mutating in place) so the
-    // lockGridRowsChanged signal - and therefore save() and the lock screen's binding - fires.
-    function setLockGridCell(rowIndex, columnIndex, type) {
-        const rows = root.lockGridRows.map(row => [...row]);
-        rows[rowIndex][columnIndex] = type;
-        root.lockGridRows = rows;
+    function addLockWidget(type) {
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        root.lockWidgets = [...root.lockWidgets, {
+                id,
+                type,
+                col: 0,
+                row: 0,
+                colSpan: 2,
+                rowSpan: 2
+            }];
     }
 
-    function addLockGridRow() {
-        root.lockGridRows = [...root.lockGridRows, ["empty", "empty", "empty"]];
+    function removeLockWidget(id) {
+        root.lockWidgets = root.lockWidgets.filter(w => w.id !== id);
+        if (Object.prototype.hasOwnProperty.call(root.notepadNotes, id)) {
+            const notes = Object.assign({}, root.notepadNotes);
+            delete notes[id];
+            root.notepadNotes = notes;
+        }
     }
 
-    function removeLockGridRow(rowIndex) {
-        root.lockGridRows = root.lockGridRows.filter((_, i) => i !== rowIndex);
+    // Clamps to the grid bounds so a drag/resize that overshoots the edge (or a stale
+    // colSpan/rowSpan from before a resize) can never leave a widget partly off-grid. Shared
+    // by both grids (see updateDesktopWidgetRect below) since they're the same
+    // Config.widgetGridColumns x Config.widgetGridRowCount grid.
+    function clampRect(col, row, colSpan, rowSpan) {
+        colSpan = Math.max(1, Math.min(colSpan, Config.widgetGridColumns));
+        rowSpan = Math.max(1, Math.min(rowSpan, Config.widgetGridRowCount));
+        col = Math.max(0, Math.min(col, Config.widgetGridColumns - colSpan));
+        row = Math.max(0, Math.min(row, Config.widgetGridRowCount - rowSpan));
+        return {
+            col,
+            row,
+            colSpan,
+            rowSpan
+        };
     }
 
-    // Freeform widgets shown on the desktop widget layer (see DesktopWidgetLayer.qml) -
-    // unlike the lock grid, these aren't slotted into columns, so each one just carries its
-    // own absolute rect.
+    function updateLockWidgetRect(id, col, row, colSpan, rowSpan) {
+        const rect = root.clampRect(col, row, colSpan, rowSpan);
+        root.lockWidgets = root.lockWidgets.map(w => w.id === id ? Object.assign({}, w, rect) : w);
+    }
+
+    // Widgets shown on the desktop widget layer (see DesktopWidgetLayer.qml), on the same
+    // Config.widgetGridColumns x Config.widgetGridRowCount snap grid as the lock screen's
+    // lockWidgets above - just a different surface size, so the same col/row cell is a
+    // different pixel rect on each.
     property var desktopWidgets: []
 
     function addDesktopWidget(type) {
@@ -58,10 +130,10 @@ Singleton {
         root.desktopWidgets = [...root.desktopWidgets, {
                 id,
                 type,
-                x: 80,
-                y: 80,
-                width: Config.desktopWidgetDefaultWidth,
-                height: Config.desktopWidgetDefaultHeight
+                col: 0,
+                row: 0,
+                colSpan: 2,
+                rowSpan: 2
             }];
     }
 
@@ -74,13 +146,9 @@ Singleton {
         }
     }
 
-    function updateDesktopWidgetRect(id, x, y, width, height) {
-        root.desktopWidgets = root.desktopWidgets.map(w => w.id === id ? Object.assign({}, w, {
-                x,
-                y,
-                width,
-                height
-            }) : w);
+    function updateDesktopWidgetRect(id, col, row, colSpan, rowSpan) {
+        const rect = root.clampRect(col, row, colSpan, rowSpan);
+        root.desktopWidgets = root.desktopWidgets.map(w => w.id === id ? Object.assign({}, w, rect) : w);
     }
 
     // Notepad widget contents, keyed by whichever caller owns the key (the desktop widget's
@@ -105,7 +173,7 @@ Singleton {
             stayAwakeEnabled: root.stayAwakeEnabled,
             use24HourClock: root.use24HourClock,
             outputTransforms: root.outputTransforms,
-            lockGridRows: root.lockGridRows,
+            lockWidgets: root.lockWidgets,
             desktopWidgets: root.desktopWidgets,
             notepadNotes: root.notepadNotes
         }, null, 2));
@@ -117,7 +185,7 @@ Singleton {
     onStayAwakeEnabledChanged: root.save()
     onUse24HourClockChanged: root.save()
     onOutputTransformsChanged: root.save()
-    onLockGridRowsChanged: root.save()
+    onLockWidgetsChanged: root.save()
     onDesktopWidgetsChanged: root.save()
     onNotepadNotesChanged: root.save()
 
@@ -142,10 +210,19 @@ Singleton {
                     root.use24HourClock = data.use24HourClock;
                 if (data.outputTransforms && typeof data.outputTransforms === "object")
                     root.outputTransforms = data.outputTransforms;
-                if (Array.isArray(data.lockGridRows))
-                    root.lockGridRows = data.lockGridRows;
+                if (Array.isArray(data.lockWidgets))
+                    root.lockWidgets = data.lockWidgets;
                 if (Array.isArray(data.desktopWidgets))
-                    root.desktopWidgets = data.desktopWidgets;
+                    // Migrates widgets saved before desktopWidgets moved from a freeform
+                    // pixel rect to col/row grid cells (same format as lockWidgets) - any
+                    // entry still carrying the old x/y/width/height shape resets to a
+                    // default cell rather than rendering at NaN.
+                    root.desktopWidgets = data.desktopWidgets.map(w => typeof w.col === "number" ? w : Object.assign({}, w, {
+                            col: 0,
+                            row: 0,
+                            colSpan: 2,
+                            rowSpan: 2
+                        }));
                 if (data.notepadNotes && typeof data.notepadNotes === "object")
                     root.notepadNotes = data.notepadNotes;
             } catch (e) {

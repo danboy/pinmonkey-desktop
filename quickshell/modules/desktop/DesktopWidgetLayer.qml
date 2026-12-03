@@ -6,9 +6,10 @@ import qs
 import qs.modules.components
 import qs.modules.services
 
-// Freeform widget canvas, toggled from the bar's grid icon (see Panel.qml). Unlike the lock
-// screen's grid, these aren't slotted into columns - each entry in ShellSettings.desktopWidgets
-// carries its own absolute x/y/width/height, dragged and resized directly on this surface.
+// Widget canvas, toggled from the bar's grid icon (see Panel.qml). Same
+// Config.widgetGridColumns x Config.widgetGridRowCount snap grid as the lock screen's
+// LockGrid.qml - each entry in ShellSettings.desktopWidgets carries a col/row/colSpan/rowSpan
+// cell rect, dragged and resized directly on this surface.
 Item {
     id: root
 
@@ -85,6 +86,12 @@ Item {
             opacity: DesktopWidgetsState.open ? 1 : 0
             scale: DesktopWidgetsState.open ? 1 : 0.96
 
+            readonly property real cellWidth: focusScope.width / Config.widgetGridColumns
+            readonly property real cellHeight: focusScope.height / Config.widgetGridRowCount
+            // Same gutter token as LockGrid.qml's grid.
+            readonly property real gutter: Config.spacingLarge
+            readonly property real halfGutter: focusScope.gutter / 2
+
             Behavior on opacity {
                 NumberAnimation {
                     duration: Config.animationDurationMs
@@ -119,6 +126,37 @@ Item {
                 color: Qt.rgba(0, 0, 0, Config.desktopWidgetScrimOpacity)
             }
 
+            // Grid line overlay - same snapping aid as LockGrid.qml's, shown whenever this
+            // layer is open since it's only ever open to edit/view widgets, with no separate
+            // edit mode of its own.
+            Repeater {
+                model: Config.widgetGridColumns - 1
+
+                delegate: Rectangle {
+                    required property int index
+
+                    x: (index + 1) * focusScope.cellWidth
+                    y: 0
+                    width: 1
+                    height: focusScope.height
+                    color: Config.colDivider
+                }
+            }
+
+            Repeater {
+                model: Config.widgetGridRowCount - 1
+
+                delegate: Rectangle {
+                    required property int index
+
+                    x: 0
+                    y: (index + 1) * focusScope.cellHeight
+                    width: focusScope.width
+                    height: 1
+                    color: Config.colDivider
+                }
+            }
+
             Repeater {
                 model: ShellSettings.desktopWidgets
 
@@ -127,15 +165,49 @@ Item {
 
                     required property var modelData
 
-                    x: modelData.x
-                    y: modelData.y
-                    width: modelData.width
-                    height: modelData.height
+                    x: modelData.col * focusScope.cellWidth + focusScope.halfGutter
+                    y: modelData.row * focusScope.cellHeight + focusScope.halfGutter
+                    width: modelData.colSpan * focusScope.cellWidth - focusScope.gutter
+                    height: modelData.rowSpan * focusScope.cellHeight - focusScope.gutter
                     radius: Config.radiusMedium
                     clip: true
                     color: Qt.rgba(Config.colSurface.r, Config.colSurface.g, Config.colSurface.b, Config.surfaceOpacity)
                     border.width: Config.borderWidth
                     border.color: dragArea.drag.active || resizeArea.pressed ? Config.colBorderAccent : Config.colBorder
+
+                    // Same snap-back behavior as LockGrid.qml's boxes - only animates once
+                    // the drag/resize that moved it has actually ended.
+                    Behavior on x {
+                        enabled: !dragArea.drag.active
+                        NumberAnimation {
+                            duration: Config.animationDurationMs
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Behavior on y {
+                        enabled: !dragArea.drag.active
+                        NumberAnimation {
+                            duration: Config.animationDurationMs
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Behavior on width {
+                        enabled: !resizeArea.pressed
+                        NumberAnimation {
+                            duration: Config.animationDurationMs
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Behavior on height {
+                        enabled: !resizeArea.pressed
+                        NumberAnimation {
+                            duration: Config.animationDurationMs
+                            easing.type: Easing.OutCubic
+                        }
+                    }
 
                     // Tracks hover independent of the drag/resize MouseAreas below (which
                     // only cover part of the box) so the resize handle can stay hidden until
@@ -203,13 +275,17 @@ Item {
                         height: headerOnly ? Config.desktopWidgetDragHandleHeight : (box.height - Config.desktopWidgetResizeHandleSize * 2)
                         drag.target: box
                         drag.axis: Drag.XAndYAxis
-                        drag.minimumX: 0
-                        drag.minimumY: 0
-                        drag.maximumX: focusScope.width - box.width
-                        drag.maximumY: focusScope.height - box.height
+                        drag.minimumX: focusScope.halfGutter
+                        drag.minimumY: focusScope.halfGutter
+                        drag.maximumX: focusScope.width - box.width - focusScope.halfGutter
+                        drag.maximumY: focusScope.height - box.height - focusScope.halfGutter
                         cursorShape: Qt.SizeAllCursor
 
-                        onReleased: ShellSettings.updateDesktopWidgetRect(box.modelData.id, box.x, box.y, box.width, box.height)
+                        onReleased: {
+                            const col = Math.round((box.x - focusScope.halfGutter) / focusScope.cellWidth);
+                            const row = Math.round((box.y - focusScope.halfGutter) / focusScope.cellHeight);
+                            ShellSettings.updateDesktopWidgetRect(box.modelData.id, col, row, box.modelData.colSpan, box.modelData.rowSpan);
+                        }
                     }
 
                     Rectangle {
@@ -238,11 +314,15 @@ Item {
                                 if (!resizeArea.pressed)
                                     return;
                                 const g = resizeArea.mapToGlobal(mouse.x, mouse.y);
-                                box.width = Math.max(Config.desktopWidgetMinSize, box.width + (g.x - resizeArea.lastGlobal.x));
-                                box.height = Math.max(Config.desktopWidgetMinSize, box.height + (g.y - resizeArea.lastGlobal.y));
+                                box.width = Math.max(focusScope.cellWidth - focusScope.gutter, Math.min(box.width + (g.x - resizeArea.lastGlobal.x), focusScope.width - focusScope.halfGutter - box.x));
+                                box.height = Math.max(focusScope.cellHeight - focusScope.gutter, Math.min(box.height + (g.y - resizeArea.lastGlobal.y), focusScope.height - focusScope.halfGutter - box.y));
                                 resizeArea.lastGlobal = g;
                             }
-                            onReleased: ShellSettings.updateDesktopWidgetRect(box.modelData.id, box.x, box.y, box.width, box.height)
+                            onReleased: {
+                                const colSpan = Math.max(1, Math.round((box.width + focusScope.gutter) / focusScope.cellWidth));
+                                const rowSpan = Math.max(1, Math.round((box.height + focusScope.gutter) / focusScope.cellHeight));
+                                ShellSettings.updateDesktopWidgetRect(box.modelData.id, box.modelData.col, box.modelData.row, colSpan, rowSpan);
+                            }
                         }
                     }
                 }
