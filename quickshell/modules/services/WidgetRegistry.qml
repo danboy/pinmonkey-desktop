@@ -9,10 +9,11 @@ import qs.modules.widgets
 Singleton {
     id: root
 
-    readonly property var types: ["weather", "news", "holiday", "transit", "calendar", "notifications", "notepad"]
+    readonly property var types: ["weather", "snow", "news", "holiday", "transit", "calendar", "notifications", "notepad"]
 
     readonly property var components: ({
             weather: weatherComponent,
+            snow: snowComponent,
             news: newsComponent,
             holiday: holidayComponent,
             transit: transitComponent,
@@ -29,6 +30,12 @@ Singleton {
         id: weatherComponent
 
         WeatherWidget {}
+    }
+
+    Component {
+        id: snowComponent
+
+        SnowWidget {}
     }
 
     Component {

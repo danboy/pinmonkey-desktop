@@ -7,6 +7,11 @@
 // Find the full list of options on the wiki:
 // https://niri-wm.github.io/niri/Configuration:-Input
 input {
+    // niri re-processes the power button press that woke it from suspend after
+    // resume completes, firing its own suspend handling again and causing an
+    // immediate re-suspend loop. Let logind own the power key instead.
+    disable-power-key-handling
+
     keyboard {
         xkb {
             // You can set rules, model, layout, variant and options.

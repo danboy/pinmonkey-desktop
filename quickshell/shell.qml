@@ -18,6 +18,9 @@ ShellRoot {
     OutputMemory {
     }
 
+    SuspendLock {
+    }
+
     Panel {
     }
 

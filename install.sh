@@ -126,6 +126,21 @@ install_pam_service() {
     log "installed /etc/pam.d/quickshell"
 }
 
+install_xhci_suspend_fix() {
+    local target=/usr/lib/systemd/system-sleep/xhci-framework11-suspend-fix
+    if ! lspci -n -s 0000:00:14.0 2>/dev/null | grep -q "8086:a0ed"; then
+        log "no Framework 11th-gen xHCI controller (8086:a0ed) detected - skipping suspend fix"
+        return
+    fi
+    log "Framework 11th-gen xHCI controller detected - installing suspend workaround (requires sudo)"
+    if [ -e "$target" ] && sudo cmp -s "$REPO_DIR/system-sleep/xhci-framework11-suspend-fix" "$target"; then
+        log "$target already up to date"
+        return
+    fi
+    sudo install -m755 "$REPO_DIR/system-sleep/xhci-framework11-suspend-fix" "$target"
+    log "installed $target"
+}
+
 install_environment_d() {
     log "installing environment.d cursor variables"
     copy_file "$REPO_DIR/environment.d/cursor.conf" "$HOME/.config/environment.d/cursor.conf"
@@ -210,6 +225,7 @@ main() {
     install_cursor_theme
     install_font
     install_pam_service
+    install_xhci_suspend_fix
     install_environment_d
     install_firefox_theme
     install_chrome_theme

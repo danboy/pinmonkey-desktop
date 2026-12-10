@@ -125,6 +125,8 @@ Singleton {
     readonly property int desktopWidgetDragHandleHeight: 24
     // --- Weather ---
     readonly property int weatherForecastDays: 5
+    // --- Snow ---
+    readonly property int snowForecastDays: 5
     readonly property int weatherIconSizeLarge: 96
     readonly property int weatherHourlyCount: 12
     readonly property int weatherHourlyRowHeight: 64

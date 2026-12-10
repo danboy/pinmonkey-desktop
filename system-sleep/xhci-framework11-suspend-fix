@@ -1,0 +1,35 @@
+#!/bin/sh
+# systemd-sleep hook: unbind the xHCI controller (0000:00:14.0) before
+# sleep, rebind after resume.
+#
+# Framework 13 11th-gen Intel (Tiger Lake) boards have this controller fail
+# system suspend with a kernel-level race (confirmed on BIOS 03.23):
+#   usb usb3: PM: dpm_run_callback(): usb_dev_suspend returns -16
+#   PM: Some devices failed to suspend, or early wake event detected
+#   systemd-suspend.service: Main process exited, code=exited, status=1/FAILURE
+# This happens under any desktop environment (reproduced under GNOME too),
+# so it's not fixable at the quickshell/niri layer. See:
+# https://community.frame.work/t/framework-13-11th-gen-intel-sleep-issues-on-firmware-3-25/84804
+#
+# Installed only on matching hardware - see install_xhci_suspend_fix() in
+# install.sh, which checks lspci for PCI id 8086:a0ed at 0000:00:14.0.
+#
+# Camera/bluetooth/fingerprint reader are on this controller and go briefly
+# offline during the unbind/rebind - unnoticeable since the screen is off
+# for the same window.
+
+PCI_DEV="0000:00:14.0"
+DRIVER_PATH="/sys/bus/pci/drivers/xhci_hcd/$PCI_DEV"
+
+case "$1/$2" in
+  pre/*)
+    if [ -e "$DRIVER_PATH" ]; then
+      echo "$PCI_DEV" > /sys/bus/pci/drivers/xhci_hcd/unbind
+    fi
+    ;;
+  post/*)
+    if [ ! -e "$DRIVER_PATH" ]; then
+      echo "$PCI_DEV" > /sys/bus/pci/drivers/xhci_hcd/bind
+    fi
+    ;;
+esac
