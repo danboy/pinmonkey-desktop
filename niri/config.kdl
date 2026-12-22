@@ -362,4 +362,8 @@ include optional=true "config/binds.kdl"
 spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
 // Manjaro's /etc/profile.d/qt-theming.sh exports QT_QPA_PLATFORMTHEME=qt5ct,
 // which Qt6 can't load - quickshell would then ignore qt6ct.conf (and its icon theme).
-spawn-at-startup "env" "QT_QPA_PLATFORMTHEME=qt6ct" "quickshell"
+// Wrapped in a restart loop: quickshell has an occasional Wayland-client-level SEGV
+// (unrelated to shell config - crashes inside libwayland-client/Qt's own event dispatch)
+// and niri's spawn-at-startup only runs once, so an unwrapped crash meant the whole
+// bar/panel stayed dead until the next login.
+spawn-at-startup "bash" "-c" "while true; do env QT_QPA_PLATFORMTHEME=qt6ct quickshell; sleep 1; done"

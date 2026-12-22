@@ -24,7 +24,11 @@ Item {
             label: "Log out",
             iconName: "system-log-out-symbolic",
             iconFallback: "system-log-out",
-            command: ["niri", "msg", "action", "quit"]
+            // --skip-confirmation: niri has its own built-in "press Enter to confirm" overlay
+            // for this action, drawn by the compositor itself (plain, not themed to match the
+            // rest of the shell). We skip it and show our own themed confirm step instead.
+            command: ["niri", "msg", "action", "quit", "--skip-confirmation"],
+            confirm: true
         },
         {
             label: "Switch user",
@@ -42,23 +46,37 @@ Item {
             label: "Restart",
             iconName: "system-reboot-symbolic",
             iconFallback: "system-reboot",
-            command: ["systemctl", "reboot"]
+            command: ["systemctl", "reboot"],
+            confirm: true
         },
         {
             label: "Power off",
             iconName: "system-shutdown-symbolic",
             iconFallback: "system-shutdown",
-            command: ["systemctl", "poweroff"]
+            command: ["systemctl", "poweroff"],
+            confirm: true
         }
     ]
 
+    // Set when a confirm:true action is clicked, to show the confirm step in place of the
+    // action grid; null shows the grid. Cleared on cancel, confirm, or the modal closing.
+    property var pendingAction: null
+
     function close() {
         PowerMenuState.open = false;
+        root.pendingAction = null;
     }
 
     function run(command) {
         root.close();
         Quickshell.execDetached(command);
+    }
+
+    function activate(action) {
+        if (action.confirm)
+            root.pendingAction = action;
+        else
+            root.run(action.command);
     }
 
     Connections {
@@ -113,7 +131,12 @@ Item {
                 anchors.fill: parent
                 focus: true
 
-                Keys.onEscapePressed: root.close()
+                Keys.onEscapePressed: {
+                    if (root.pendingAction)
+                        root.pendingAction = null;
+                    else
+                        root.close();
+                }
 
                 BlurredBackdrop {
                     id: blur
@@ -137,8 +160,22 @@ Item {
                     id: card
 
                     anchors.centerIn: parent
-                    width: grid.implicitWidth + Config.popupMargin * 2
-                    height: grid.implicitHeight + Config.popupMargin * 2
+                    width: (root.pendingAction ? confirmBox.implicitWidth : grid.implicitWidth) + Config.popupMargin * 2
+                    height: (root.pendingAction ? confirmBox.implicitHeight : grid.implicitHeight) + Config.popupMargin * 2
+
+                    Behavior on width {
+                        NumberAnimation {
+                            duration: Config.animationDurationMs
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Behavior on height {
+                        NumberAnimation {
+                            duration: Config.animationDurationMs
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                     radius: Config.radiusLarge
                     color: Qt.rgba(Config.colSurface.r, Config.colSurface.g, Config.colSurface.b, Config.surfaceOpacity)
                     border.width: Config.borderWidth
@@ -169,6 +206,7 @@ Item {
                         id: grid
 
                         anchors.centerIn: parent
+                        visible: !root.pendingAction
                         columns: Config.powerModalColumns
                         rowSpacing: Config.spacingLarge
                         columnSpacing: Config.spacingLarge
@@ -224,7 +262,90 @@ Item {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.run(actionCard.modelData.command)
+                                    onClicked: root.activate(actionCard.modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    // Themed stand-in for niri's own built-in confirm prompt (which is drawn
+                    // by the compositor itself and isn't styled to match the rest of the
+                    // shell) - shown for any action with confirm:true.
+                    ColumnLayout {
+                        id: confirmBox
+
+                        anchors.centerIn: parent
+                        visible: !!root.pendingAction
+                        spacing: Config.spacingLarge
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: root.pendingAction ? root.pendingAction.label + "?" : ""
+                            font.family: Config.fontFamily
+                            font.bold: true
+                            font.pixelSize: Config.fontSizeBody
+                            color: Config.colText
+                        }
+
+                        RowLayout {
+                            Layout.alignment: Qt.AlignHCenter
+                            spacing: Config.spacingMedium
+
+                            Rectangle {
+                                implicitWidth: cancelLabel.implicitWidth + Config.spacingLarge * 2
+                                implicitHeight: cancelLabel.implicitHeight + Config.spacingSmall * 2
+                                radius: Config.radiusPill
+                                color: Config.colSurfaceVariant
+                                border.width: Config.borderWidth
+                                border.color: cancelHover.hovered ? Config.colBorderAccent : Config.colBorder
+
+                                HoverHandler {
+                                    id: cancelHover
+                                }
+
+                                Text {
+                                    id: cancelLabel
+
+                                    anchors.centerIn: parent
+                                    text: "Cancel"
+                                    font.family: Config.fontFamily
+                                    font.pixelSize: Config.fontSizeCaption
+                                    color: Config.colText
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.pendingAction = null
+                                }
+                            }
+
+                            Rectangle {
+                                implicitWidth: confirmLabel.implicitWidth + Config.spacingLarge * 2
+                                implicitHeight: confirmLabel.implicitHeight + Config.spacingSmall * 2
+                                radius: Config.radiusPill
+                                color: Config.colDanger
+                                border.width: Config.borderWidth
+                                border.color: confirmHover.hovered ? Config.colAccentText : Config.colDanger
+
+                                HoverHandler {
+                                    id: confirmHover
+                                }
+
+                                Text {
+                                    id: confirmLabel
+
+                                    anchors.centerIn: parent
+                                    text: root.pendingAction ? root.pendingAction.label : ""
+                                    font.family: Config.fontFamily
+                                    font.pixelSize: Config.fontSizeCaption
+                                    color: Config.colAccentText
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.run(root.pendingAction.command)
                                 }
                             }
                         }
