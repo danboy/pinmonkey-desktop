@@ -9,6 +9,16 @@ import qs.modules.widgets
 Rectangle {
     id: root
 
+    readonly property alias popupOpen: popup.open
+    readonly property alias popupHeight: popup.implicitHeight
+    // Opened with a keybind rather than a click - see the catcher in Panel.qml.
+    property bool openedByKey: false
+
+    function close() {
+        popup.open = false;
+    }
+
+
     SystemClock {
         id: clock
 
@@ -53,6 +63,7 @@ Rectangle {
                 return;
             const wasOpen = popup.open;
             PopupCoordinator.closeAll();
+            root.openedByKey = !wasOpen;
             popup.open = !wasOpen;
         }
     }
@@ -68,7 +79,11 @@ Rectangle {
         anchorItem: root
         implicitWidth: Config.infoPanelWidth
         minimumContentHeight: Config.infoPanelHeight
-        onOpenChanged: NotificationToast.suppressed = open
+        onOpenChanged: {
+            NotificationToast.suppressed = open;
+            if (!open)
+                root.openedByKey = false;
+        }
 
         Connections {
             target: PopupCoordinator

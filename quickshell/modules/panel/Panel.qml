@@ -13,9 +13,13 @@ Variants {
     model: Quickshell.screens
 
     delegate: WlrLayershell {
+        id: bar
+
         required property ShellScreen modelData
 
-        layer: WlrLayer.Top
+        // Fullscreen windows cover the Top layer, and with it any popup hanging off the bar.
+        // Mod+N can open the info panel from there, so lift the bar while it's showing.
+        layer: raised.active ? WlrLayer.Overlay : WlrLayer.Top
         screen: modelData
         implicitHeight: Config.barHeight
         color: 'transparent'
@@ -32,6 +36,65 @@ Variants {
             right: 0
         }
 
+        // A popup only gets the keyboard (and closes on Escape or an outside click) when it was
+        // opened by a click. For the keybind, this invisible surface does that job instead: it
+        // takes the keyboard and every click except those on the bar and the panel itself.
+        Loader {
+            active: infoPanel.popupOpen && infoPanel.openedByKey
+
+            sourceComponent: WlrLayershell {
+                id: catcher
+
+                screen: bar.modelData
+                layer: WlrLayer.Overlay
+                namespace: "infopanel-catcher"
+                color: "transparent"
+                exclusionMode: ExclusionMode.Ignore
+                keyboardFocus: WlrKeyboardFocus.Exclusive
+
+                anchors {
+                    top: true
+                    bottom: true
+                    left: true
+                    right: true
+                }
+
+                mask: Region {
+                    width: catcher.width
+                    height: catcher.height
+
+                    Region {
+                        width: catcher.width
+                        height: Config.barHeight
+                        intersection: Intersection.Subtract
+                    }
+
+                    Region {
+                        x: Math.round((catcher.width - Config.infoPanelWidth) / 2)
+                        y: Config.barHeight + Config.popupGap
+                        width: Config.infoPanelWidth
+                        height: infoPanel.popupHeight
+                        intersection: Intersection.Subtract
+                    }
+                }
+
+                Component.onCompleted: Qt.callLater(() => keys.forceActiveFocus())
+
+                Item {
+                    id: keys
+
+                    anchors.fill: parent
+                    focus: true
+                    Keys.onEscapePressed: infoPanel.close()
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: infoPanel.close()
+                }
+            }
+        }
+
         Rectangle {
             id: barContainer
 
@@ -41,7 +104,15 @@ Variants {
             border.width: Config.borderWidth
             border.color: Config.colDivider
 
+            CloseDelay {
+                id: raised
+
+                open: infoPanel.popupOpen
+            }
+
             InfoPanel {
+                id: infoPanel
+
                 anchors.centerIn: parent
             }
 
