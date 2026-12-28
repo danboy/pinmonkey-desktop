@@ -1,6 +1,7 @@
 //@ pragma UseQApplication
 import QtQuick
 import Quickshell
+import qs.modules.clipboard
 import qs.modules.controlcenter
 import qs.modules.desktop
 import qs.modules.launcher
@@ -25,6 +26,9 @@ ShellRoot {
     }
 
     Launcher {
+    }
+
+    ClipboardPanel {
     }
 
     OsdWindow {

@@ -4,6 +4,7 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Widgets
 import qs
+import qs.modules.services
 
 // Icon + summary + body + close button for a single notification - shared by the dashboard
 // list (NotificationsWidget) and the toast banner (NotificationToastWindow), which differ only
@@ -20,13 +21,18 @@ RowLayout {
     // show up when a notification just arrived or the panel was deliberately opened.
     property bool obscureDetails: false
 
+    // Off on the lock screen and desktop overlay: no opening apps from there.
+    property bool interactive: true
+    readonly property var buttonActions: root.interactive ? Notifications.buttonActions(root.notification) : []
+
     signal closeClicked()
 
     spacing: Config.spacingSmall
 
     IconImage {
-        source: Quickshell.iconPath(root.notification?.appIcon ?? "", "dialog-information-symbolic")
-        implicitSize: Config.iconSizeMedium
+        Layout.alignment: Qt.AlignVCenter
+        source: Notifications.iconSource(root.notification)
+        implicitSize: (root.notification?.image ?? "").length > 0 ? Config.launcherIconSize : Config.iconSizeMedium
     }
 
     Item {
@@ -53,6 +59,7 @@ RowLayout {
             Text {
                 Layout.fillWidth: true
                 text: root.notification?.summary ?? ""
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.family: Config.fontFamily
                 font.bold: true
@@ -64,12 +71,31 @@ RowLayout {
                 Layout.fillWidth: true
                 visible: (root.notification?.body ?? "").length > 0
                 text: root.notification?.body ?? ""
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 wrapMode: root.bodyWrapMode
                 maximumLineCount: root.bodyMaximumLineCount
                 font.family: Config.fontFamily
                 font.pixelSize: Config.fontSizeCaption
                 color: Config.colSubtext
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.topMargin: Config.spacingSmall
+                visible: root.buttonActions.length > 0
+                spacing: Config.spacingSmall
+
+                Repeater {
+                    model: root.buttonActions
+
+                    delegate: PillButton {
+                        required property var modelData
+
+                        text: modelData.text
+                        onClicked: Notifications.invokeAction(root.notification, modelData)
+                    }
+                }
             }
         }
 

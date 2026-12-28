@@ -97,7 +97,6 @@ Item {
 
     function openDetails(device) {
         root.detailsDevice = device;
-        popupKeyScope.forceActiveFocus();
     }
 
     function closeAllPopups() {
@@ -109,24 +108,8 @@ Item {
     Component.onDestruction: if (adapter)
         adapter.discovering = false
 
-    // Grabs focus (via forceActiveFocus() in openDetails()) only while the details popup is
-    // open, so Escape closes it instead of falling through to SettingsPanel's own
-    // Keys.onEscapePressed (which closes the whole settings panel) - the event bubbles up to
-    // that handler unaccepted whenever no popup is open, preserving that behavior.
-    FocusScope {
-        id: popupKeyScope
-
-        anchors.fill: parent
-
-        Keys.onEscapePressed: event => {
-            if (root.detailsDevice !== null) {
-                root.closeAllPopups();
-                event.accepted = true;
-            } else {
-                event.accepted = false;
-            }
-        }
-    }
+    onVisibleChanged: if (!visible)
+        root.closeAllPopups()
 
     ColumnLayout {
         anchors.fill: parent
@@ -235,153 +218,66 @@ Item {
         }
     }
 
-    // Details popup for a paired device - address/battery/trust, GNOME-Settings style.
-    Rectangle {
-        anchors.fill: parent
-        visible: root.detailsDevice !== null
-        color: Qt.rgba(0, 0, 0, Config.desktopWidgetScrimOpacity)
+    // Details for a paired device - address/battery/trust, GNOME-Settings style.
+    ModalDialog {
+        shown: root.detailsDevice !== null
+        iconName: root.detailsDevice ? root.detailsDevice.icon : ""
+        iconFallback: "bluetooth-symbolic"
+        title: root.detailsDevice ? root.detailsDevice.name : ""
+        subtitle: root.detailsDevice ? root.statusText(root.detailsDevice) : ""
+        onDismissed: root.closeAllPopups()
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.closeAllPopups()
-        }
-    }
-
-    Rectangle {
-        id: detailsCard
-
-        anchors.centerIn: parent
-        visible: root.detailsDevice !== null
-        width: Math.min(360, root.width - Config.spacingLarge * 2)
-        // Capped against the settings panel's own (fixed, modest) height too, same reasoning
-        // as NetworkSettings.qml's details popup - past that cap, detailsFlick below scrolls
-        // instead of spilling past the panel into whatever's behind it.
-        height: Math.min(detailsLayout.implicitHeight + Config.popupMargin * 2, root.height - Config.spacingLarge * 2)
-        radius: Config.radiusLarge
-        color: Qt.rgba(Config.colSurface.r, Config.colSurface.g, Config.colSurface.b, Config.surfaceOpacity)
-        border.width: Config.borderWidth
-        border.color: Config.colDivider
-
-        MouseArea {
-            // swallow clicks so the scrim behind doesn't close the popup
-            anchors.fill: parent
+        DetailRow {
+            label: "Address"
+            value: root.detailsDevice ? root.detailsDevice.address : ""
         }
 
-        Flickable {
-            id: detailsFlick
+        DetailRow {
+            label: "Battery"
+            value: root.detailsDevice && root.detailsDevice.batteryAvailable ? Math.round(root.detailsDevice.battery * 100) + "%" : "\u2014"
+        }
 
-            anchors.fill: parent
-            anchors.margins: Config.popupMargin
-            clip: true
-            contentWidth: width
-            contentHeight: detailsLayout.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
+        DetailRow {
+            label: "Trusted"
+            value: root.detailsDevice && root.detailsDevice.trusted ? "Yes" : "No"
+        }
 
-            ScrollIndicator.vertical: ScrollIndicator {}
-
-            ColumnLayout {
-                id: detailsLayout
-
-                width: detailsFlick.width
-                spacing: Config.spacingMedium
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Config.spacingMedium
-
-                    IconImage {
-                        source: root.detailsDevice ? Quickshell.iconPath(root.detailsDevice.icon, "bluetooth-symbolic") : ""
-                        implicitSize: Config.iconSizeMedium
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-
-                        Text {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            text: root.detailsDevice ? root.detailsDevice.name : ""
-                            font.family: Config.fontFamily
-                            font.bold: true
-                            font.pixelSize: Config.fontSizeBody
-                            color: Config.colText
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: root.detailsDevice ? root.statusText(root.detailsDevice) : ""
-                            font.family: Config.fontFamily
-                            font.pixelSize: Config.fontSizeCaption
-                            color: Config.colSubtext
-                        }
-                    }
+        footer: [
+            PillButton {
+                text: "Forget"
+                bgColor: Config.colDanger
+                textColor: Config.colAccentText
+                borderColor: Config.colDanger
+                hoverBorderColor: Config.colAccentText
+                onClicked: {
+                    root.detailsDevice.forget();
+                    root.closeAllPopups();
                 }
-
-                Divider {}
-
-                DetailRow {
-                    label: "Address"
-                    value: root.detailsDevice ? root.detailsDevice.address : ""
-                }
-
-                DetailRow {
-                    label: "Battery"
-                    value: root.detailsDevice && root.detailsDevice.batteryAvailable ? Math.round(root.detailsDevice.battery * 100) + "%" : "\u2014"
-                }
-
-                DetailRow {
-                    label: "Trusted"
-                    value: root.detailsDevice && root.detailsDevice.trusted ? "Yes" : "No"
-                }
-
-                Divider {}
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Config.spacingMedium
-
-                    PillButton {
-                        text: "Forget"
-                        bgColor: Config.colDanger
-                        textColor: Config.colAccentText
-                        borderColor: Config.colDanger
-                        hoverBorderColor: Config.colAccentText
-                        onClicked: {
-                            root.detailsDevice.forget();
-                            root.closeAllPopups();
-                        }
-                    }
-
-                    PillButton {
-                        text: root.detailsDevice && root.detailsDevice.trusted ? "Untrust" : "Trust"
-                        onClicked: root.detailsDevice.trusted = !root.detailsDevice.trusted
-                    }
-
-                    Item {
-                        Layout.fillWidth: true
-                    }
-
-                    PillButton {
-                        text: "Close"
-                        onClicked: root.closeAllPopups()
-                    }
-
-                    PillButton {
-                        text: root.detailsDevice && root.detailsDevice.connected ? "Disconnect" : "Connect"
-                        bgColor: Config.colAccent
-                        textColor: Config.colAccentText
-                        borderColor: Config.colAccent
-                        hoverBorderColor: Config.colAccentText
-                        onClicked: {
-                            if (root.detailsDevice.connected)
-                                root.detailsDevice.disconnect();
-                            else
-                                root.detailsDevice.connect();
-                        }
-                    }
+            },
+            PillButton {
+                text: root.detailsDevice && root.detailsDevice.trusted ? "Untrust" : "Trust"
+                onClicked: root.detailsDevice.trusted = !root.detailsDevice.trusted
+            },
+            Item {
+                Layout.fillWidth: true
+            },
+            PillButton {
+                text: "Close"
+                onClicked: root.closeAllPopups()
+            },
+            PillButton {
+                text: root.detailsDevice && root.detailsDevice.connected ? "Disconnect" : "Connect"
+                bgColor: Config.colAccent
+                textColor: Config.colAccentText
+                borderColor: Config.colAccent
+                hoverBorderColor: Config.colAccentText
+                onClicked: {
+                    if (root.detailsDevice.connected)
+                        root.detailsDevice.disconnect();
+                    else
+                        root.detailsDevice.connect();
                 }
             }
-        }
+        ]
     }
 }

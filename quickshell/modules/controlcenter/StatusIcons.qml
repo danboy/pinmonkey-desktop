@@ -7,6 +7,7 @@ import Quickshell.Bluetooth
 import Quickshell.Networking
 import Quickshell.Services.UPower
 import qs
+import qs.modules.services
 
 RowLayout {
     id: root
@@ -61,7 +62,7 @@ RowLayout {
             return "network-wireless-disabled-symbolic";
         if (!root.connectedWifiNetwork)
             return "network-wireless-signal-none-symbolic";
-        return "network-wireless-signal-good-symbolic";
+        return WifiSignal.iconName(root.connectedWifiNetwork.signalStrength);
     }
 
     function bluetoothIconName() {

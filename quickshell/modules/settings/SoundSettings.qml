@@ -10,17 +10,23 @@ ColumnLayout {
     readonly property PwNode sink: Pipewire.defaultAudioSink
     readonly property PwNode source: Pipewire.defaultAudioSource
 
+    // The type flags are composites sharing an "Audio" bit, so a plain `type & flag` test is
+    // true for sinks and sources alike - every bit has to match.
+    function isDevice(node, type) {
+        return (node.type & type) === type && !node.isStream;
+    }
+
     readonly property var outputs: {
         const list = [];
         for (const n of Pipewire.nodes.values)
-            if ((n.type & PwNodeType.AudioSink) && !n.isStream)
+            if (root.isDevice(n, PwNodeType.AudioSink))
                 list.push(n);
         return list;
     }
     readonly property var inputs: {
         const list = [];
         for (const n of Pipewire.nodes.values)
-            if ((n.type & PwNodeType.AudioSource) && !n.isStream)
+            if (root.isDevice(n, PwNodeType.AudioSource))
                 list.push(n);
         return list;
     }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import qs
@@ -83,6 +84,16 @@ Item {
         target: PopupCoordinator
         function onCloseAll() {
             root.close();
+        }
+    }
+
+    IpcHandler {
+        target: "powermenu"
+
+        function toggle(): void {
+            const wasOpen = PowerMenuState.open;
+            PopupCoordinator.closeAll();
+            PowerMenuState.open = !wasOpen;
         }
     }
 

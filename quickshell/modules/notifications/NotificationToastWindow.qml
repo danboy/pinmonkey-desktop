@@ -56,10 +56,16 @@ Variants {
                 }
             }
 
+            HoverHandler {
+                enabled: toastWindow.wantOpen
+                onHoveredChanged: NotificationToast.hovered = hovered
+            }
+
             MouseArea {
                 anchors.fill: parent
                 enabled: toastWindow.wantOpen
-                onClicked: NotificationToast.hide()
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Notifications.activate(NotificationToast.notification)
             }
 
             NotificationRow {

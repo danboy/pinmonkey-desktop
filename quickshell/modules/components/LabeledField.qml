@@ -30,6 +30,9 @@ ColumnLayout {
         Layout.fillWidth: true
         font.family: Config.fontFamily
         font.pixelSize: Config.fontSizeBody
+        padding: Config.spacingSmall
+        leftPadding: Config.spacingMedium
+        rightPadding: Config.spacingMedium
         color: Config.colText
         placeholderTextColor: Config.colSubtext
 

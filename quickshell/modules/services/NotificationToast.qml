@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Services.Notifications
 import Quickshell.Wayland
 import qs
 
@@ -14,6 +15,19 @@ Singleton {
     property bool visible: false
     property bool suppressed: false
     property var notification: null
+    // Set by the toast window - never expire a toast from under the pointer.
+    property bool hovered: false
+    readonly property bool sticky: root.hovered || root.notification?.urgency === NotificationUrgency.Critical
+
+    onHoveredChanged: if (root.visible)
+        root.scheduleHide()
+
+    function scheduleHide() {
+        if (root.sticky)
+            hideTimer.stop();
+        else
+            hideTimer.restart();
+    }
 
     // The first toast of a burst - nothing was already showing when it arrived - stays up
     // (hideTimer never starts) if the user is away, so it's still there to read when they get
@@ -31,7 +45,7 @@ Singleton {
         if (isFirstOfBurst && idleMonitor.isIdle)
             hideTimer.stop();
         else
-            hideTimer.restart();
+            root.scheduleHide();
     }
 
     function hide() {
@@ -69,6 +83,6 @@ Singleton {
         // held (see show() above). hideTimer.running already covers every other case: a
         // normal toast has it running from the start, so this is a no-op for those.
         onIsIdleChanged: if (!idleMonitor.isIdle && root.visible && !hideTimer.running)
-            hideTimer.restart()
+            root.scheduleHide()
     }
 }

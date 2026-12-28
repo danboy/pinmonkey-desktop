@@ -22,6 +22,14 @@ ComboBox {
 
     signal selected(var value)
 
+    // Lives here rather than in the row's click handler: closing the popup destroys the rows,
+    // which would cut that handler off before it got to report the selection.
+    function choose(index) {
+        const value = root.options[index].value;
+        root.popup.close();
+        root.selected(value);
+    }
+
     Layout.fillWidth: true
     model: root.options
     currentIndex: root.currentOptionIndex
@@ -66,7 +74,7 @@ ComboBox {
 
         width: root.width
         implicitHeight: rowLabel.implicitHeight + Config.spacingMedium * 2
-        color: index === root.highlightedIndex ? Config.colSurfaceHighlight : "transparent"
+        color: rowMouse.containsMouse || index === root.highlightedIndex ? Config.colSurfaceHighlight : "transparent"
 
         Text {
             id: rowLabel
@@ -84,13 +92,12 @@ ComboBox {
         }
 
         MouseArea {
+            id: rowMouse
+
             anchors.fill: parent
+            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                root.highlightedIndex = row.index;
-                root.popup.close();
-                root.selected(row.modelData.value);
-            }
+            onClicked: root.choose(row.index)
         }
     }
 
@@ -99,11 +106,11 @@ ComboBox {
 
         y: root.height + Config.spacingXSmall
         width: root.width
-        implicitHeight: Math.min(listView.contentHeight, Config.settingsRowHeight * 5)
+        implicitHeight: Math.min(listView.contentHeight + padding * 2, Config.settingsRowHeight * 5)
         padding: Config.spacingXSmall
 
         background: Rectangle {
-            color: Qt.rgba(Config.colSurface.r, Config.colSurface.g, Config.colSurface.b, Config.surfaceOpacity)
+            color: Config.colSurface
             radius: Config.radiusMedium
             border.width: Config.borderWidth
             border.color: Config.colDivider

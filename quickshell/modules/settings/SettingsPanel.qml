@@ -72,6 +72,12 @@ Item {
             SettingsState.openOn(tab.length > 0 ? tab : "network");
         }
 
+        function toggle(): void {
+            const wasOpen = SettingsState.open;
+            PopupCoordinator.closeAll();
+            SettingsState.open = !wasOpen;
+        }
+
         function hide(): void {
             root.close();
         }
@@ -93,7 +99,7 @@ Item {
         sourceComponent: WlrLayershell {
             id: settingsSurface
 
-            screen: Quickshell.screens[0]
+            screen: ActiveOutput.screen
             layer: WlrLayer.Overlay
             namespace: "settings"
             color: "transparent"

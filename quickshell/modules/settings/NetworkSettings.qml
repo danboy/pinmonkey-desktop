@@ -7,6 +7,7 @@ import Quickshell.Widgets
 import Quickshell.Networking
 import qs
 import qs.modules.components
+import qs.modules.services
 
 Item {
     id: root
@@ -40,55 +41,87 @@ Item {
     property bool applyError: false
 
     // Password reveal + QR share, both read from the saved connection's secrets via nmcli -
-    // the Networking module doesn't expose the PSK at all.
+    // the Networking module doesn't expose the PSK at all. The QR image contains the password,
+    // so it goes in the per-user runtime dir rather than world-readable /tmp.
     property string wifiPassword: ""
     property bool showPassword: false
     property bool showQr: false
-    property string qrPath: "/tmp/pinmonkey-network-qr.png"
+    readonly property string qrPath: Quickshell.env("XDG_RUNTIME_DIR") + "/pinmonkey-network-qr.png"
     property int qrVersion: 0
 
-    function wifiIconName(network) {
-        const s = network.signalStrength;
-        if (s >= 80)
-            return "network-wireless-signal-excellent-symbolic";
-        if (s >= 55)
-            return "network-wireless-signal-good-symbolic";
-        if (s >= 30)
-            return "network-wireless-signal-ok-symbolic";
-        if (s > 0)
-            return "network-wireless-signal-weak-symbolic";
-        return "network-wireless-signal-none-symbolic";
-    }
-
-    function signalLabel(network) {
-        const s = network.signalStrength;
-        if (s >= 80)
-            return "Excellent";
-        if (s >= 55)
-            return "Good";
-        if (s >= 30)
-            return "Fair";
-        if (s > 0)
-            return "Weak";
-        return "None";
-    }
+    // The network we last asked to connect to, so a failure can be reported against it.
+    property var attemptNetwork: null
+    property bool connecting: false
+    property string connectError: ""
 
     function activate(network) {
         if (network.connected) {
             root.openDetails(network);
             return;
         }
+        root.connectError = "";
         if (!network.known && network.security !== WifiSecurityType.Open) {
             root.pendingNetwork = network;
-            popupKeyScope.forceActiveFocus();
             return;
         }
+        root.attemptNetwork = network;
         network.connect();
     }
 
-    function closePopup() {
-        root.closeAllPopups();
+    function submitPassword() {
+        if (!root.pendingNetwork || root.connecting || pskField.text.length === 0)
+            return;
+        root.connectError = "";
+        root.connecting = true;
+        root.attemptNetwork = root.pendingNetwork;
+        root.pendingNetwork.connectWithPsk(pskField.text);
     }
+
+    function closePasswordPrompt() {
+        root.pendingNetwork = null;
+        root.connecting = false;
+        root.connectError = "";
+        pskField.text = "";
+        pskField.reveal = false;
+    }
+
+    function failureText(reason) {
+        if (reason === ConnectionFailReason.NoSecrets || reason === ConnectionFailReason.WifiAuthTimeout)
+            return "Couldn't sign in. Check the password and try again.";
+        if (reason === ConnectionFailReason.WifiNetworkLost)
+            return "Network went out of range.";
+        return "Couldn't connect. Try again.";
+    }
+
+    // Keeps the password prompt up until the connection actually succeeds, and brings it back
+    // for a saved network whose stored password no longer works.
+    Connections {
+        target: root.attemptNetwork
+
+        function onConnectedChanged() {
+            if (!root.attemptNetwork?.connected)
+                return;
+            root.attemptNetwork = null;
+            root.closePasswordPrompt();
+        }
+
+        function onConnectionFailed(reason) {
+            const network = root.attemptNetwork;
+            const wasPrompting = root.pendingNetwork === network;
+            root.attemptNetwork = null;
+            root.connecting = false;
+            // Prompt was cancelled for this one, or another network's dialog is open.
+            if (!wasPrompting && (root.pendingNetwork !== null || root.detailsNetwork !== null))
+                return;
+            if (network.security === WifiSecurityType.Open)
+                return;
+            root.connectError = root.failureText(reason);
+            root.pendingNetwork = network;
+        }
+    }
+
+    onVisibleChanged: if (!visible)
+        root.closeAllPopups()
 
     // --- Details popup ---
 
@@ -100,19 +133,20 @@ Item {
         root.showPassword = false;
         root.showQr = false;
         root.refreshDetails();
-        popupKeyScope.forceActiveFocus();
     }
 
     function closeDetails() {
-        root.closeAllPopups();
+        root.detailsNetwork = null;
+        root.wifiPassword = "";
+        root.showPassword = false;
+        root.showQr = false;
     }
 
-    // Shared by Escape and both scrims: whichever popup is open (only one at a time in
-    // practice), clear it.
     function closeAllPopups() {
-        root.pendingNetwork = null;
-        pskField.text = "";
-        root.detailsNetwork = null;
+        // Closed by the user, so a late failure shouldn't pop the prompt back up.
+        root.attemptNetwork = null;
+        root.closePasswordPrompt();
+        root.closeDetails();
     }
 
     function refreshDetails() {
@@ -199,25 +233,6 @@ Item {
         wifiDevice.scannerEnabled = true
     Component.onDestruction: if (wifiDevice)
         wifiDevice.scannerEnabled = false
-
-    // Grabs focus (via forceActiveFocus() in openDetails()/activate()) only while a popup
-    // is open, so Escape closes the popup instead of falling through to SettingsPanel's own
-    // Keys.onEscapePressed (which closes the whole settings panel) - the event bubbles up
-    // to that handler unaccepted whenever no popup is open, preserving that behavior.
-    FocusScope {
-        id: popupKeyScope
-
-        anchors.fill: parent
-
-        Keys.onEscapePressed: event => {
-            if (root.pendingNetwork !== null || root.detailsNetwork !== null) {
-                root.closeAllPopups();
-                event.accepted = true;
-            } else {
-                event.accepted = false;
-            }
-        }
-    }
 
     Process {
         id: deviceInfoProcess
@@ -325,12 +340,25 @@ Item {
         anchors.fill: parent
         spacing: Config.spacingSmall
 
+        QuickToggleTile {
+            visible: root.wifiDevice !== null
+            iconName: "network-wireless"
+            on: Networking.wifiEnabled
+            title: "Wi-Fi"
+            subtitle: on ? "On" : "Off"
+            onToggled: Networking.wifiEnabled = !Networking.wifiEnabled
+        }
+
+        Divider {
+            visible: root.wifiDevice !== null
+        }
+
         ListView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: Config.spacingXSmall
-            visible: root.wifiDevice !== null
+            visible: root.wifiDevice !== null && Networking.wifiEnabled
             model: root.wifiDevice ? root.wifiDevice.networks : null
 
             delegate: SettingsRow {
@@ -338,10 +366,10 @@ Item {
 
                 required property var modelData
 
-                iconName: root.wifiIconName(modelData)
+                iconName: WifiSignal.iconName(modelData.signalStrength)
                 iconFallback: "network-wireless-signal-good-symbolic"
                 title: modelData.name
-                subtitle: modelData.connected ? "Connected" : (modelData.known ? "Saved" : (modelData.security !== WifiSecurityType.Open ? "Secured" : ""))
+                subtitle: modelData.stateChanging ? (modelData.connected ? "Disconnecting\u2026" : "Connecting\u2026") : modelData.connected ? "Connected" : (modelData.known ? "Saved" : (modelData.security !== WifiSecurityType.Open ? "Secured" : ""))
                 highlighted: modelData.connected
 
                 onClicked: root.activate(modelData)
@@ -368,411 +396,298 @@ Item {
             font.pixelSize: Config.fontSizeCaption
             color: Config.colSubtext
         }
-    }
 
-    // Password prompt, shown over the list in place of connecting straight away whenever
-    // the chosen network is secured and not already known.
-    Rectangle {
-        anchors.fill: parent
-        visible: root.pendingNetwork !== null
-        color: Qt.rgba(0, 0, 0, Config.desktopWidgetScrimOpacity)
+        Text {
+            Layout.fillWidth: true
+            visible: root.wifiDevice !== null && !Networking.wifiEnabled
+            text: "Turn on Wi-Fi to see networks"
+            font.family: Config.fontFamily
+            font.pixelSize: Config.fontSizeCaption
+            color: Config.colSubtext
+        }
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.closePopup()
+        Item {
+            Layout.fillHeight: true
+            visible: root.wifiDevice === null || !Networking.wifiEnabled
         }
     }
 
-    Rectangle {
-        id: passwordCard
+    // Shown in place of connecting straight away whenever the chosen network is secured and
+    // not already known.
+    ModalDialog {
+        id: passwordDialog
 
-        anchors.centerIn: parent
-        visible: root.pendingNetwork !== null
-        width: Math.min(320, root.width - Config.spacingLarge * 2)
-        implicitHeight: cardLayout.implicitHeight + Config.popupMargin * 2
-        radius: Config.radiusLarge
-        color: Qt.rgba(Config.colSurface.r, Config.colSurface.g, Config.colSurface.b, Config.surfaceOpacity)
-        border.width: Config.borderWidth
-        border.color: Config.colDivider
+        shown: root.pendingNetwork !== null
+        preferredWidth: 360
+        iconName: root.pendingNetwork ? WifiSignal.iconName(root.pendingNetwork.signalStrength) : ""
+        iconFallback: "network-wireless-signal-good-symbolic"
+        title: root.pendingNetwork ? root.pendingNetwork.name : ""
+        subtitle: root.pendingNetwork ? "Secured \u00b7 Signal: " + WifiSignal.label(root.pendingNetwork.signalStrength) : ""
 
-        MouseArea {
-            // swallow clicks so the scrim behind doesn't close the popup
-            anchors.fill: parent
+        onOpened: pskField.forceActiveFocus()
+        onDismissed: {
+            root.attemptNetwork = null;
+            root.closePasswordPrompt();
         }
+
+        TextField {
+            id: pskField
+
+            property bool reveal: false
+
+            Layout.fillWidth: true
+            enabled: !root.connecting
+            padding: Config.spacingSmall
+            leftPadding: Config.spacingMedium
+            rightPadding: Config.spacingMedium
+            echoMode: pskField.reveal ? TextInput.Normal : TextInput.Password
+            placeholderText: "Password"
+            font.family: Config.fontFamily
+            font.pixelSize: Config.fontSizeBody
+            color: Config.colText
+            placeholderTextColor: Config.colSubtext
+
+            background: Rectangle {
+                radius: Config.radiusMedium
+                color: Config.colSurfaceVariant
+                border.width: Config.borderWidth
+                border.color: pskField.activeFocus ? Config.colBorderAccent : Config.colBorder
+            }
+
+            onAccepted: root.submitPassword()
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            text: root.connecting ? "Connecting\u2026" : root.connectError
+            wrapMode: Text.Wrap
+            font.family: Config.fontFamily
+            font.pixelSize: Config.fontSizeCaption
+            color: root.connecting ? Config.colSubtext : Config.colText
+        }
+
+        footer: [
+            PillButton {
+                text: pskField.reveal ? "Hide" : "Show"
+                onClicked: pskField.reveal = !pskField.reveal
+            },
+            Item {
+                Layout.fillWidth: true
+            },
+            PillButton {
+                text: "Cancel"
+                onClicked: passwordDialog.dismissed()
+            },
+            PillButton {
+                text: "Connect"
+                opacity: pskField.text.length > 0 && !root.connecting ? 1 : 0.5
+                bgColor: Config.colAccent
+                textColor: Config.colAccentText
+                borderColor: Config.colAccent
+                hoverBorderColor: Config.colAccentText
+                onClicked: root.submitPassword()
+            }
+        ]
+    }
+
+    // Details/configuration for a connected network - IP/gateway/DNS (read from the live
+    // lease) plus a DHCP/manual switch, GNOME-Settings style.
+    ModalDialog {
+        shown: root.detailsNetwork !== null
+        iconName: root.detailsNetwork ? WifiSignal.iconName(root.detailsNetwork.signalStrength) : ""
+        iconFallback: "network-wireless-signal-good-symbolic"
+        title: root.detailsNetwork ? root.detailsNetwork.name : ""
+        subtitle: root.detailsBusy ? "Loading\u2026" : "Connected"
+        onDismissed: root.closeDetails()
+
+        DetailRow {
+            label: "Security"
+            value: root.detailsNetwork ? WifiSecurityType.toString(root.detailsNetwork.security) : ""
+        }
+
+        DetailRow {
+            label: "Signal"
+            value: root.detailsNetwork ? WifiSignal.label(root.detailsNetwork.signalStrength) : ""
+        }
+
+        DetailRow {
+            label: "Interface"
+            value: root.wifiDevice ? root.wifiDevice.name : ""
+        }
+
+        DetailRow {
+            label: "IPv4 Address"
+            value: root.liveAddress.length > 0 ? root.liveAddress : "\u2014"
+        }
+
+        DetailRow {
+            label: "Gateway"
+            value: root.liveGateway.length > 0 ? root.liveGateway : "\u2014"
+        }
+
+        DetailRow {
+            label: "DNS"
+            value: root.liveDns.length > 0 ? root.liveDns.join(", ") : "\u2014"
+        }
+
+        DetailRow {
+            label: "Password"
+            value: root.wifiPassword.length === 0 ? "\u2014" : (root.showPassword ? root.wifiPassword : "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022")
+        }
+
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            spacing: Config.spacingSmall
+
+            PillButton {
+                visible: root.wifiPassword.length > 0
+                text: root.showPassword ? "Hide Password" : "Show Password"
+                onClicked: root.showPassword = !root.showPassword
+            }
+
+            PillButton {
+                text: root.showQr ? "Hide QR" : "Share via QR"
+                onClicked: root.toggleQr()
+            }
+        }
+
+        Image {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 160
+            Layout.preferredHeight: 160
+            visible: root.showQr
+            cache: false
+            fillMode: Image.PreserveAspectFit
+            source: root.showQr ? "file://" + root.qrPath + "?v=" + root.qrVersion : ""
+        }
+
+        Divider {}
 
         ColumnLayout {
-            id: cardLayout
-
-            anchors.fill: parent
-            anchors.margins: Config.popupMargin
-            spacing: Config.spacingMedium
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Config.spacingMedium
-
-                IconImage {
-                    source: root.pendingNetwork ? Quickshell.iconPath(root.wifiIconName(root.pendingNetwork), "network-wireless-signal-good-symbolic") : ""
-                    implicitSize: Config.iconSizeMedium
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-
-                    Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: root.pendingNetwork ? root.pendingNetwork.name : ""
-                        font.family: Config.fontFamily
-                        font.bold: true
-                        font.pixelSize: Config.fontSizeBody
-                        color: Config.colText
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.pendingNetwork ? "Secured \u00b7 Signal: " + root.signalLabel(root.pendingNetwork) : ""
-                        font.family: Config.fontFamily
-                        font.pixelSize: Config.fontSizeCaption
-                        color: Config.colSubtext
-                    }
-                }
-            }
-
-            TextField {
-                id: pskField
-
-                Layout.fillWidth: true
-                echoMode: TextInput.Password
-                placeholderText: "Password"
-                font.family: Config.fontFamily
-                font.pixelSize: Config.fontSizeBody
-                color: Config.colText
-                placeholderTextColor: Config.colSubtext
-
-                background: Rectangle {
-                    radius: Config.radiusMedium
-                    color: Config.colSurfaceVariant
-                    border.width: Config.borderWidth
-                    border.color: pskField.activeFocus ? Config.colBorderAccent : Config.colBorder
-                }
-
-                onAccepted: connectAction.connect()
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: Config.spacingMedium
-
-                PillButton {
-                    text: "Cancel"
-                    onClicked: root.closePopup()
-                }
-
-                PillButton {
-                    id: connectAction
-
-                    function connect() {
-                        root.pendingNetwork.connectWithPsk(pskField.text);
-                        root.closePopup();
-                    }
-
-                    text: "Connect"
-                    bgColor: Config.colAccent
-                    textColor: Config.colAccentText
-                    borderColor: Config.colAccent
-                    hoverBorderColor: Config.colAccentText
-
-                    onClicked: connect()
-                }
-            }
-        }
-    }
-
-    // Details/configuration popup for a connected network - IP/gateway/DNS (read from the
-    // live lease) plus a DHCP/manual switch, GNOME-Settings style.
-    Rectangle {
-        anchors.fill: parent
-        visible: root.detailsNetwork !== null
-        color: Qt.rgba(0, 0, 0, Config.desktopWidgetScrimOpacity)
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.closeDetails()
-        }
-    }
-
-    Rectangle {
-        id: detailsCard
-
-        anchors.centerIn: parent
-        visible: root.detailsNetwork !== null
-        width: Math.min(420, root.width - Config.spacingLarge * 2)
-        // Capped against the settings panel's own (fixed, modest) height too - this popup
-        // has enough rows that it can otherwise grow taller than the panel and spill out its
-        // top/bottom into whatever is behind it instead of staying inside its own card. Past
-        // that cap, detailsFlick below scrolls instead of clipping content away silently.
-        height: Math.min(detailsLayout.implicitHeight + Config.popupMargin * 2, root.height - Config.spacingLarge * 2)
-        radius: Config.radiusLarge
-        color: Qt.rgba(Config.colSurface.r, Config.colSurface.g, Config.colSurface.b, Config.surfaceOpacity)
-        border.width: Config.borderWidth
-        border.color: Config.colDivider
-
-        MouseArea {
-            // swallow clicks so the scrim behind doesn't close the popup
-            anchors.fill: parent
-        }
-
-        Flickable {
-            id: detailsFlick
-
-            anchors.fill: parent
-            anchors.margins: Config.popupMargin
-            clip: true
-            contentWidth: width
-            contentHeight: detailsLayout.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-
-            ScrollIndicator.vertical: ScrollIndicator {}
-
-            ColumnLayout {
-            id: detailsLayout
-
-            width: detailsFlick.width
-            spacing: Config.spacingMedium
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Config.spacingMedium
-
-                IconImage {
-                    source: root.detailsNetwork ? Quickshell.iconPath(root.wifiIconName(root.detailsNetwork), "network-wireless-signal-good-symbolic") : ""
-                    implicitSize: Config.iconSizeMedium
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-
-                    Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: root.detailsNetwork ? root.detailsNetwork.name : ""
-                        font.family: Config.fontFamily
-                        font.bold: true
-                        font.pixelSize: Config.fontSizeBody
-                        color: Config.colText
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.detailsBusy ? "Loading\u2026" : "Connected"
-                        font.family: Config.fontFamily
-                        font.pixelSize: Config.fontSizeCaption
-                        color: Config.colSubtext
-                    }
-                }
-            }
-
-            Divider {}
-
-            DetailRow {
-                label: "Security"
-                value: root.detailsNetwork ? WifiSecurityType.toString(root.detailsNetwork.security) : ""
-            }
-
-            DetailRow {
-                label: "Signal"
-                value: root.detailsNetwork ? root.signalLabel(root.detailsNetwork) : ""
-            }
-
-            DetailRow {
-                label: "Interface"
-                value: root.wifiDevice ? root.wifiDevice.name : ""
-            }
-
-            DetailRow {
-                label: "IPv4 Address"
-                value: root.liveAddress.length > 0 ? root.liveAddress : "\u2014"
-            }
-
-            DetailRow {
-                label: "Gateway"
-                value: root.liveGateway.length > 0 ? root.liveGateway : "\u2014"
-            }
-
-            DetailRow {
-                label: "DNS"
-                value: root.liveDns.length > 0 ? root.liveDns.join(", ") : "\u2014"
-            }
-
-            DetailRow {
-                label: "Password"
-                value: root.wifiPassword.length === 0 ? "\u2014" : (root.showPassword ? root.wifiPassword : "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022")
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: Config.spacingSmall
-
-                PillButton {
-                    visible: root.wifiPassword.length > 0
-                    text: root.showPassword ? "Hide Password" : "Show Password"
-                    onClicked: root.showPassword = !root.showPassword
-                }
-
-                PillButton {
-                    text: root.showQr ? "Hide QR" : "Share via QR"
-                    onClicked: root.toggleQr()
-                }
-            }
-
-            Image {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 160
-                Layout.preferredHeight: 160
-                visible: root.showQr
-                cache: false
-                fillMode: Image.PreserveAspectFit
-                source: root.showQr ? "file://" + root.qrPath + "?v=" + root.qrVersion : ""
-            }
-
-            Divider {}
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Config.spacingXSmall
-
-                Text {
-                    text: "IPv4 Method"
-                    font.family: Config.fontFamily
-                    font.pixelSize: Config.fontSizeCaption
-                    color: Config.colSubtext
-                }
-
-                DropdownSelect {
-                    options: [
-                        {
-                            label: "Automatic (DHCP)",
-                            value: "auto"
-                        },
-                        {
-                            label: "Manual",
-                            value: "manual"
-                        }
-                    ]
-                    selectedValue: root.ipMethod
-                    onSelected: value => root.ipMethod = value
-                }
-            }
-
-            LabeledField {
-                visible: root.ipMethod === "manual"
-                label: "Address (CIDR)"
-                placeholderText: "192.168.1.50/24"
-                text: root.manualAddress
-                onTextChanged: root.manualAddress = text
-            }
-
-            LabeledField {
-                visible: root.ipMethod === "manual"
-                label: "Gateway"
-                placeholderText: "192.168.1.1"
-                text: root.manualGateway
-                onTextChanged: root.manualGateway = text
-            }
-
-            Divider {}
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Config.spacingXSmall
-
-                Text {
-                    text: "DNS"
-                    font.family: Config.fontFamily
-                    font.pixelSize: Config.fontSizeCaption
-                    color: Config.colSubtext
-                }
-
-                DropdownSelect {
-                    options: [
-                        {
-                            label: "Automatic",
-                            value: "auto"
-                        },
-                        {
-                            label: "Custom",
-                            value: "custom"
-                        }
-                    ]
-                    selectedValue: root.dnsMode
-                    onSelected: value => root.dnsMode = value
-                }
-            }
-
-            LabeledField {
-                visible: root.dnsMode === "custom"
-                label: "DNS servers (comma-separated)"
-                placeholderText: "1.1.1.1, 8.8.8.8"
-                text: root.manualDns
-                onTextChanged: root.manualDns = text
-            }
+            Layout.fillWidth: true
+            spacing: Config.spacingXSmall
 
             Text {
-                Layout.fillWidth: true
-                visible: root.applyStatus.length > 0
-                text: root.applyStatus
-                wrapMode: Text.Wrap
+                text: "IPv4 Method"
                 font.family: Config.fontFamily
                 font.pixelSize: Config.fontSizeCaption
-                color: root.applyError ? Config.colDanger : Config.colSubtext
+                color: Config.colSubtext
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Config.spacingMedium
-
-                PillButton {
-                    text: "Forget"
-                    bgColor: Config.colDanger
-                    textColor: Config.colAccentText
-                    borderColor: Config.colDanger
-                    hoverBorderColor: Config.colAccentText
-                    onClicked: {
-                        root.detailsNetwork.forget();
-                        root.closeDetails();
+            DropdownSelect {
+                options: [
+                    {
+                        label: "Automatic (DHCP)",
+                        value: "auto"
+                    },
+                    {
+                        label: "Manual",
+                        value: "manual"
                     }
-                }
-
-                PillButton {
-                    text: "Disconnect"
-                    onClicked: {
-                        root.detailsNetwork.disconnect();
-                        root.closeDetails();
-                    }
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                PillButton {
-                    text: "Close"
-                    onClicked: root.closeDetails()
-                }
-
-                PillButton {
-                    text: "Apply"
-                    bgColor: Config.colAccent
-                    textColor: Config.colAccentText
-                    borderColor: Config.colAccent
-                    hoverBorderColor: Config.colAccentText
-                    onClicked: root.apply()
-                }
-            }
+                ]
+                selectedValue: root.ipMethod
+                onSelected: value => root.ipMethod = value
             }
         }
+
+        LabeledField {
+            visible: root.ipMethod === "manual"
+            label: "Address (CIDR)"
+            placeholderText: "192.168.1.50/24"
+            text: root.manualAddress
+            onTextChanged: root.manualAddress = text
+        }
+
+        LabeledField {
+            visible: root.ipMethod === "manual"
+            label: "Gateway"
+            placeholderText: "192.168.1.1"
+            text: root.manualGateway
+            onTextChanged: root.manualGateway = text
+        }
+
+        Divider {}
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Config.spacingXSmall
+
+            Text {
+                text: "DNS"
+                font.family: Config.fontFamily
+                font.pixelSize: Config.fontSizeCaption
+                color: Config.colSubtext
+            }
+
+            DropdownSelect {
+                options: [
+                    {
+                        label: "Automatic",
+                        value: "auto"
+                    },
+                    {
+                        label: "Custom",
+                        value: "custom"
+                    }
+                ]
+                selectedValue: root.dnsMode
+                onSelected: value => root.dnsMode = value
+            }
+        }
+
+        LabeledField {
+            visible: root.dnsMode === "custom"
+            label: "DNS servers (comma-separated)"
+            placeholderText: "1.1.1.1, 8.8.8.8"
+            text: root.manualDns
+            onTextChanged: root.manualDns = text
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: root.applyStatus.length > 0
+            text: root.applyStatus
+            wrapMode: Text.Wrap
+            font.family: Config.fontFamily
+            font.pixelSize: Config.fontSizeCaption
+            color: root.applyError ? Config.colDanger : Config.colSubtext
+        }
+
+        footer: [
+            PillButton {
+                text: "Forget"
+                bgColor: Config.colDanger
+                textColor: Config.colAccentText
+                borderColor: Config.colDanger
+                hoverBorderColor: Config.colAccentText
+                onClicked: {
+                    root.detailsNetwork.forget();
+                    root.closeDetails();
+                }
+            },
+            PillButton {
+                text: "Disconnect"
+                onClicked: {
+                    root.detailsNetwork.disconnect();
+                    root.closeDetails();
+                }
+            },
+            Item {
+                Layout.fillWidth: true
+            },
+            PillButton {
+                text: "Close"
+                onClicked: root.closeDetails()
+            },
+            PillButton {
+                text: "Apply"
+                bgColor: Config.colAccent
+                textColor: Config.colAccentText
+                borderColor: Config.colAccent
+                hoverBorderColor: Config.colAccentText
+                onClicked: root.apply()
+            }
+        ]
     }
 }

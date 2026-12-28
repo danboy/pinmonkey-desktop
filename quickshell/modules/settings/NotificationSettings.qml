@@ -23,7 +23,7 @@ ColumnLayout {
     Text {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: "This shell is the system notification daemon (no mako/dunst running " + "alongside it) - apps send notifications straight to it over D-Bus. Incoming " + "notifications appear in the Notifications widget on the lock screen and info " + "panel, and in the Control Center's Do Not Disturb toggle. There are no popup " + "toasts; everything collects into that list until dismissed. Do Not Disturb " + "above hides new notifications from that list without closing them for the " + "sending app."
+        text: "New notifications pop up under the bar, then stay in the list behind the clock until dismissed. Click one to jump to the app that sent it. Critical notifications stay on screen until you deal with them. Do Not Disturb discards new notifications entirely, without telling the sending app."
         font.family: Config.fontFamily
         font.pixelSize: Config.fontSizeCaption
         color: Config.colSubtext

@@ -57,16 +57,32 @@ WidgetLayout {
         model: Notifications.trackedNotifications
 
         delegate: Rectangle {
+            id: entry
+
             required property var modelData
+            readonly property bool interactive: root.size === "small"
 
             width: list.width
-            implicitHeight: Config.notificationRowHeight
+            implicitHeight: Math.max(Config.notificationRowHeight, row.implicitHeight + Config.spacingSmall * 2)
             radius: Config.radiusSmall
             color: Config.colSurfaceVariant
             border.width: Config.borderWidth
-            border.color: Config.colBorder
+            border.color: entryHover.hovered && entry.interactive ? Config.colBorderAccent : Config.colBorder
+
+            HoverHandler {
+                id: entryHover
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: entry.interactive
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Notifications.activate(entry.modelData)
+            }
 
             NotificationRow {
+                id: row
+
                 anchors.fill: parent
                 anchors.margins: Config.spacingSmall
                 notification: modelData
@@ -74,6 +90,7 @@ WidgetLayout {
                 // overlay or lock screen) rather than sitting in the info panel's list,
                 // which only shows up when deliberately opened - see WidgetLayout.qml.
                 obscureDetails: root.size === "large"
+                interactive: entry.interactive
                 onCloseClicked: modelData.dismiss()
             }
         }

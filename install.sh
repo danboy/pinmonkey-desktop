@@ -29,7 +29,8 @@ install_packages() {
     sudo pacman -Syu --needed --noconfirm \
         niri quickshell qt5ct qt6ct qt6-wayland polkit breeze-icons \
         brightnessctl playerctl networkmanager bluez upower \
-        pipewire pipewire-pulse wireplumber wf-recorder libnotify
+        pipewire pipewire-pulse wireplumber wf-recorder libnotify \
+        cliphist wl-clipboard qrencode polkit-gnome gnome-system-monitor
     log "note: GDM is only required for the power menu's \"Switch user\" action (not installed by this script)"
 }
 
