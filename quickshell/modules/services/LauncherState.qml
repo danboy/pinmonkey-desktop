@@ -32,6 +32,17 @@ Singleton {
         return bucket ? (bucket[appId] || 0) : 0;
     }
 
+    // Total picks per app across every search: { "<appId>": count }. Lets a search with no history
+    // of its own ("terminal") still favor the app that's used most.
+    readonly property var totals: {
+        const totals = {};
+        for (const bucket of Object.values(root.history)) {
+            for (const appId in bucket)
+                totals[appId] = (totals[appId] || 0) + bucket[appId];
+        }
+        return totals;
+    }
+
     function recordSelection(query, appId) {
         if (!appId)
             return;

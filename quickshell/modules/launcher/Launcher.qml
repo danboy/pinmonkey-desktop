@@ -17,6 +17,30 @@ Item {
         return list;
     }
     property string query: ""
+    // Toolkit/desktop tags rather than anything describing what an app does.
+    readonly property var ignoredCategories: ["GTK", "GNOME", "KDE", "Qt", "Application", "Core"]
+
+    // Matches the start of a category or of any word in it, so "terminal", "emulator" and
+    // "terminal emulator" all find TerminalEmulator. Short queries are skipped, since one or two
+    // letters would pull in whole categories.
+    function matchesCategory(entry, q) {
+        const compact = q.replace(/\s+/g, "");
+        if (compact.length < 3)
+            return false;
+        return entry.categories.some(c => {
+            if (c.startsWith("X-") || ignoredCategories.includes(c))
+                return false;
+            const words = c.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? [];
+            return [c, ...words].some(w => w.toLowerCase().startsWith(compact));
+        });
+    }
+
+    // Whether a word starts with the search, as opposed to "ter" turning up inside "Internet".
+    function matchesWordStart(entry, q) {
+        const text = [entry.name, entry.genericName, ...entry.keywords].join(" ").toLowerCase();
+        return (" " + text).includes(" " + q) || matchesCategory(entry, q);
+    }
+
     readonly property var filtered: {
         const q = query.toLowerCase();
         const matches = !query ? apps : apps.filter(e => {
@@ -24,11 +48,19 @@ Item {
                 return true;
             if (e.genericName && e.genericName.toLowerCase().includes(q))
                 return true;
-            return e.keywords.some(k => k.toLowerCase().includes(q));
+            return e.keywords.some(k => k.toLowerCase().includes(q)) || matchesCategory(e, q);
         });
         // Apps previously picked after typing this same search bubble to the top, most-picked
-        // first; everything else keeps its existing (alphabetical) order.
-        return [...matches].sort((a, b) => LauncherState.scoreFor(query, b.id) - LauncherState.scoreFor(query, a.id));
+        // first. Then matches at the start of a word, then apps picked most across all searches;
+        // everything else keeps its existing (alphabetical) order.
+        const ranked = matches.map(entry => ({
+                    entry: entry,
+                    score: LauncherState.scoreFor(query, entry.id),
+                    wordStart: matchesWordStart(entry, q) ? 1 : 0,
+                    total: LauncherState.totals[entry.id] || 0
+                }));
+        ranked.sort((a, b) => b.score - a.score || b.wordStart - a.wordStart || b.total - a.total);
+        return ranked.map(r => r.entry);
     }
     property int selectedIndex: 0
 
